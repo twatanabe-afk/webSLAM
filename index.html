@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>GPS-less Visual SLAM 3-Mode Ortho Map (v2026.11.12-1803)</title>
+  <title>GPS-less Visual SLAM 3-Mode Ortho Map (v2026.11.30-0838)</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Three.js for 3D Spatial Rendering -->
@@ -79,7 +79,7 @@
         <div id="status-indicator" class="w-2.5 h-2.5 rounded-full bg-amber-500 status-pulse shrink-0"></div>
         <span class="text-[11px] font-bold tracking-wider uppercase text-sky-400 truncate">Visual SLAM Map</span>
         <span id="app-build-ver" class="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-cyan-950 text-cyan-300 border border-cyan-400/50 shrink-0">
-          v2026.11.12-1803
+          v2026.11.30-0838
         </span>
       </div>
       <div id="status-text" class="text-[11px] font-bold text-slate-200 truncate max-w-[165px] text-right">
@@ -121,13 +121,19 @@
         </div>
         <div class="px-3 py-1 rounded-full text-[10px] font-mono bg-black/75 backdrop-blur-md border border-sky-400/40 text-sky-200 w-max flex items-center gap-1.5 shadow-lg">
           <i class="fa-solid fa-images text-sky-400"></i>
-          <span>オルソ用キーフレーム: <strong id="cam-stat-kf" class="text-white">0</strong> 枚</span>
+          <span>オルソ撮影コマ: <strong id="cam-stat-kf" class="text-white">0</strong> 枚 (<strong id="cam-stat-nadir" class="text-amber-300">真下度 0%</strong>)</span>
         </div>
         <div class="flex items-center space-x-2 text-[9px] bg-black/70 px-2.5 py-1 rounded-full border border-white/10 w-max text-slate-200">
           <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></span>3D確定点</span>
           <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-cyan-400 inline-block"></span>色エッジ点</span>
           <span class="flex items-center gap-1"><span class="w-2 h-0.5 bg-amber-400 inline-block"></span>再投影誤差</span>
         </div>
+      </div>
+
+      <!-- Downward Tilt Guidance Banner when camera points near horizon -->
+      <div id="nadir-hint-banner" class="hidden absolute bottom-48 left-1/2 -translate-x-1/2 z-30 pointer-events-none px-3.5 py-1.5 rounded-full bg-amber-950/90 border border-amber-400/50 text-amber-200 text-[10px] font-bold shadow-xl whitespace-nowrap flex items-center gap-1.5">
+        <i class="fa-solid fa-arrow-down text-amber-400 animate-bounce"></i>
+        <span>床・地面を少し見下ろすと鮮明な2Dオルソ写真が撮れます</span>
       </div>
 
       <!-- Subtle Optical Center Guide -->
@@ -158,49 +164,65 @@
     <!-- 3. DEDICATED 2D TOP-DOWN ORTHOMOSAIC VIEWER & PNG EXPORT VIEWPORT -->
     <div id="ortho-2d-viewport" class="absolute inset-0 w-full h-full z-0 opacity-0 pointer-events-none transition-opacity duration-300 bg-slate-950 flex flex-col pt-28 pb-48 px-3.5">
       <div class="glass-panel flex-1 rounded-3xl border border-sky-400/35 p-3 flex flex-col justify-between shadow-2xl overflow-hidden">
-        <!-- Top Info & Regenerate Button -->
-        <div class="flex items-center justify-between gap-2 pb-2 border-b border-white/10 shrink-0">
+        <!-- Top Info & Capture / Regenerate Actions -->
+        <div class="flex items-center justify-between gap-1.5 pb-1.5 border-b border-white/10 shrink-0">
           <div class="min-w-0">
             <div class="text-xs font-bold text-white flex items-center gap-1.5">
-              <i class="fa-solid fa-satellite text-sky-400"></i> 真上オルソ2Dマップ (1200×1200)
+              <i class="fa-solid fa-satellite text-sky-400"></i> 真上オルソ写真 (1200×1200)
             </div>
             <div id="ortho-status-desc" class="text-[10px] text-slate-300 font-mono truncate">
-              キーフレームから真上視点を再構成します
+              撮影コマから真上視点を逆射影合成します
             </div>
           </div>
-          <button id="btn-rebuild-ortho" class="px-3 py-1.5 rounded-xl bg-indigo-500/30 hover:bg-indigo-500/45 border border-indigo-400/50 text-indigo-100 text-[11px] font-bold flex items-center gap-1 shrink-0 active:scale-95 transition">
-            <i class="fa-solid fa-arrows-rotate"></i> オルソ再生成
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button id="btn-capture-now-ortho" class="px-2.5 py-1.5 rounded-xl bg-emerald-500/25 hover:bg-emerald-500/40 border border-emerald-400/50 text-emerald-100 text-[10px] font-bold flex items-center gap-1 active:scale-95 transition">
+              <i class="fa-solid fa-camera"></i> 今を撮影
+            </button>
+            <button id="btn-rebuild-ortho" class="px-2.5 py-1.5 rounded-xl bg-indigo-500/30 hover:bg-indigo-500/45 border border-indigo-400/50 text-indigo-100 text-[10px] font-bold flex items-center gap-1 active:scale-95 transition">
+              <i class="fa-solid fa-arrows-rotate"></i> 再生成
+            </button>
+          </div>
+        </div>
+
+        <!-- Ground Plane Height Calibration Slider (Focuses the floor plane for crisp orthophoto stitching) -->
+        <div class="mt-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900/90 border border-white/10 flex items-center justify-between gap-2 shrink-0">
+          <span class="text-[10px] font-bold text-cyan-300 whitespace-nowrap">
+            <i class="fa-solid fa-ruler-vertical mr-1"></i>床面高さ: <strong id="label-ground-height" class="text-white font-mono">-1.25m</strong>
+          </span>
+          <input id="slider-ground-height" type="range" min="-2.50" max="-0.30" step="0.05" value="-1.25" class="flex-1 accent-cyan-400 h-1.5 bg-slate-700 rounded-lg cursor-pointer">
+          <button id="btn-auto-ground-height" class="px-2 py-0.5 rounded-lg bg-cyan-500/20 border border-cyan-400/40 text-[9px] font-bold text-cyan-200 shrink-0 active:scale-95">
+            自動
           </button>
         </div>
 
         <!-- High-Resolution 2D Orthomosaic Canvas Preview -->
-        <div class="relative flex-1 my-2 bg-slate-900/90 rounded-2xl border border-white/10 overflow-hidden flex items-center justify-center">
+        <div class="relative flex-1 my-1.5 bg-slate-900/90 rounded-2xl border border-white/10 overflow-hidden flex items-center justify-center">
           <canvas id="export-map-canvas" width="1200" height="1200" class="max-w-full max-h-full aspect-square object-contain"></canvas>
           <div id="ortho-rendering-badge" class="hidden absolute inset-0 bg-black/65 backdrop-blur-sm flex flex-col items-center justify-center text-sky-300 gap-2">
             <i class="fa-solid fa-spinner fa-spin text-2xl"></i>
-            <span class="text-xs font-bold">真上オルソ画像を生成中...</span>
+            <span class="text-xs font-bold">真上オルソ写真を合成中...</span>
           </div>
         </div>
 
         <!-- Layer Toggles & Save PNG Action -->
-        <div class="space-y-2 shrink-0">
+        <div class="space-y-1.5 shrink-0">
           <div class="grid grid-cols-3 gap-1.5 text-[11px]">
-            <label class="glass-card py-1.5 px-2 rounded-xl flex items-center justify-between cursor-pointer">
+            <label class="glass-card py-1 px-2 rounded-xl flex items-center justify-between cursor-pointer">
               <span class="text-slate-200 font-semibold">オルソ写真</span>
               <input id="chk-export-photo" type="checkbox" checked class="w-4 h-4 accent-emerald-400 rounded">
             </label>
-            <label class="glass-card py-1.5 px-2 rounded-xl flex items-center justify-between cursor-pointer">
+            <label class="glass-card py-1 px-2 rounded-xl flex items-center justify-between cursor-pointer">
               <span class="text-slate-200 font-semibold">3D点群</span>
               <input id="chk-export-points" type="checkbox" checked class="w-4 h-4 accent-sky-400 rounded">
             </label>
-            <label class="glass-card py-1.5 px-2 rounded-xl flex items-center justify-between cursor-pointer">
+            <label class="glass-card py-1 px-2 rounded-xl flex items-center justify-between cursor-pointer">
               <span class="text-slate-200 font-semibold">移動軌跡</span>
               <input id="chk-export-traj" type="checkbox" checked class="w-4 h-4 accent-fuchsia-400 rounded">
             </label>
           </div>
 
-          <button id="btn-download-map-png" class="w-full py-2.5 rounded-2xl bg-sky-500 hover:bg-sky-400 text-white font-bold text-xs shadow-lg shadow-sky-500/30 active:scale-98 transition flex items-center justify-center gap-2">
-            <i class="fa-solid fa-download"></i> 2Dオルソマップ画像を保存 (PNG)
+          <button id="btn-download-map-png" class="w-full py-2 rounded-2xl bg-sky-500 hover:bg-sky-400 text-white font-bold text-xs shadow-lg shadow-sky-500/30 active:scale-98 transition flex items-center justify-center gap-2">
+            <i class="fa-solid fa-download"></i> 真上2Dオルソ画像を保存 (PNG)
           </button>
         </div>
       </div>
@@ -281,11 +303,11 @@
 
   <script>
     /**
-     * GPS-less Visual SLAM 3-Mode Current Location & Top-Down Orthomosaic Map App
+     * GPS-less Visual SLAM 3-Mode Current Location & True Top-Down Orthophoto Map App
      * Modes: 'camera' | '3d' | '2d'
-     * Version: v2026.11.12-1803
+     * Version: v2026.11.30-0838
      */
-    const APP_BUILD_VERSION = "v2026.11.12-1803";
+    const APP_BUILD_VERSION = "v2026.11.30-0838";
 
     // Pinhole Camera Intrinsics (iPhone Rear Wide ~68 deg horizontal FOV)
     const PROC_WIDTH = 240;
@@ -300,11 +322,10 @@
     const OUTDOOR_INITIAL_PRIOR = 4.5;
     const MAX_MAP_POINTS = 8000;
 
-    // Captured Keyframes for On-Demand Nadir-Weighted Top-Down Orthomosaic Reconstruction
-    const ORTHO_KF_W = 160;
-    const ORTHO_KF_H = 120;
-    const ORTHO_FOCAL_PX = (ORTHO_KF_W * 0.5) / Math.tan((H_FOV_DEG * 0.5 * Math.PI) / 180.0);
-    const MAX_ORTHO_KEYFRAMES = 90;
+    // High-Res Keyframe Capture Buffer for True Nadir-Weighted Top-Down Orthophoto Reconstruction
+    const ORTHO_KF_W = 320;
+    const ORTHO_KF_H = 240;
+    const MAX_ORTHO_KEYFRAMES = 120;
 
     const kfCaptureCanvas = document.createElement('canvas');
     kfCaptureCanvas.width = ORTHO_KF_W;
@@ -319,16 +340,19 @@
       lastFrameTime: performance.now(),
 
       // Current Camera Pose in Right-Handed Y-up World (+X: Right, +Y: Up, -Z: Forward)
+      // Camera starts at origin (0, 0, 0); floor/ground plane sits at groundPlaneY (default -1.25m)
       pose: {
         x: 0, y: 0, z: 0,
         pitch: 0, yaw: 0, roll: 0
       },
+      groundPlaneY: -1.25,
+
       // 3D Avatar Quaternion Orientation (Gimbal-lock-free tilt representation)
       avatarQuaternion: new THREE.Quaternion(),
       yawCalibrationQuat: null,
 
       lastPose: { x: 0, y: 0, z: 0 },
-      lastOrthoCapturePose: { x: 999, z: 999, yaw: 999 },
+      lastOrthoCapturePose: { x: 999, y: 999, z: 999, yaw: 999, pitch: 999 },
       lastOrthoCaptureTime: 0,
       totalDistance: 0,
       reprojectionRMSE: 0,
@@ -348,8 +372,7 @@
       triangulatedMapPoints: [],
       trajectory3D: [],
 
-      // Stored Keyframe Snapshots for Top-Down 2D Orthomosaic Reconstruction
-      // Each: { camPos: THREE.Vector3, invRotMat: THREE.Matrix4, forwardDir: THREE.Vector3, rgba: Uint8ClampedArray }
+      // Stored Keyframe Snapshots for Top-Down 2D Orthophoto Reconstruction
       orthoKeyframes: [],
 
       // Visualization Settings
@@ -381,6 +404,8 @@
     const camStatFeatures = document.getElementById('cam-stat-features');
     const camStat3D = document.getElementById('cam-stat-3d');
     const camStatKf = document.getElementById('cam-stat-kf');
+    const camStatNadir = document.getElementById('cam-stat-nadir');
+    const nadirHintBanner = document.getElementById('nadir-hint-banner');
 
     const posXElem = document.getElementById('pos-x');
     const posYElem = document.getElementById('pos-y');
@@ -400,7 +425,11 @@
     const exportMapCtx = exportMapCanvas.getContext('2d');
     const orthoStatusDesc = document.getElementById('ortho-status-desc');
     const orthoRenderingBadge = document.getElementById('ortho-rendering-badge');
+    const btnCaptureNowOrtho = document.getElementById('btn-capture-now-ortho');
     const btnRebuildOrtho = document.getElementById('btn-rebuild-ortho');
+    const sliderGroundHeight = document.getElementById('slider-ground-height');
+    const labelGroundHeight = document.getElementById('label-ground-height');
+    const btnAutoGroundHeight = document.getElementById('btn-auto-ground-height');
     const chkExportPhoto = document.getElementById('chk-export-photo');
     const chkExportPoints = document.getElementById('chk-export-points');
     const chkExportTraj = document.getElementById('chk-export-traj');
@@ -409,7 +438,7 @@
     let prevGrayFrame = null;
 
     // --- Three.js Scene Objects ---
-    let scene, camera3D, renderer3D;
+    let scene, camera3D, renderer3D, gridHelper3D;
     let trajectoryMeshGroup, pillarsGroup;
     let startMarkerMesh, currentMarkerMesh;
     let pointCloudParticles, pointCloudGeometry;
@@ -525,7 +554,24 @@
       });
 
       // 2D Orthomosaic Controls
+      btnCaptureNowOrtho.addEventListener('click', () => {
+        captureOrthoKeyframeNow(true);
+        triggerOrthomosaicReconstruction();
+      });
       btnRebuildOrtho.addEventListener('click', triggerOrthomosaicReconstruction);
+
+      sliderGroundHeight.addEventListener('input', (e) => {
+        state.groundPlaneY = parseFloat(e.target.value);
+        labelGroundHeight.textContent = `${state.groundPlaneY.toFixed(2)}m`;
+        if (gridHelper3D) gridHelper3D.position.y = state.groundPlaneY;
+      });
+      sliderGroundHeight.addEventListener('change', triggerOrthomosaicReconstruction);
+
+      btnAutoGroundHeight.addEventListener('click', () => {
+        estimateGroundHeightFromPointCloud();
+        triggerOrthomosaicReconstruction();
+      });
+
       chkExportPhoto.addEventListener('change', triggerOrthomosaicReconstruction);
       chkExportPoints.addEventListener('change', triggerOrthomosaicReconstruction);
       chkExportTraj.addEventListener('change', triggerOrthomosaicReconstruction);
@@ -628,7 +674,7 @@
       state.pose.pitch = e.beta - state.sensor.initBeta;
       state.pose.roll = -(e.gamma - state.sensor.initGamma);
 
-      // 2. Compute true 3D Quaternion for the 3D Map Device Avatar & Orthomosaic Camera Pose
+      // 2. Compute true 3D Quaternion for the 3D Map Device Avatar & Orthophoto Camera Pose
       const rawQuat = computeDeviceQuaternion(e.alpha, e.beta, e.gamma);
       if (state.yawCalibrationQuat === null) {
         const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(rawQuat);
@@ -647,6 +693,9 @@
       state.viewMode = mode;
       updateViewportLayout();
       if (mode === '2d') {
+        if (state.orthoKeyframes.length === 0 && videoElem && videoElem.readyState >= 2) {
+          captureOrthoKeyframeNow(true);
+        }
         triggerOrthomosaicReconstruction();
       }
     }
@@ -704,55 +753,147 @@
     }
 
     // ==========================================
-    // 3. KEYFRAME CAPTURE FOR NADIR-WEIGHTED 2D ORTHOMOSAIC
+    // 3. KEYFRAME CAPTURE FOR TRUE TOP-DOWN (NADIR) ORTHOPHOTO
     // ==========================================
-    function maybeCaptureOrthoKeyframe(now) {
-      if (!videoElem || videoElem.readyState < 2) return;
-
-      const tiltEuler = new THREE.Euler().setFromQuaternion(state.avatarQuaternion, 'YXZ');
-      const heading = tiltEuler.y;
-      const pitch = tiltEuler.x;
-
-      // Skip capturing if camera is pointing up into the sky (pitch > +12 deg)
-      if (pitch > 0.21) return;
-
-      const movedDist = Math.hypot(
-        state.pose.x - state.lastOrthoCapturePose.x,
-        state.pose.z - state.lastOrthoCapturePose.z
+    function getCameraEffectiveQuaternion() {
+      // Uses exact W3C 3D quaternion when gyro is active, or falls back to pose Euler
+      if (state.yawCalibrationQuat !== null) {
+        return state.avatarQuaternion.clone();
+      }
+      const euler = new THREE.Euler(
+        THREE.MathUtils.degToRad(state.pose.pitch),
+        THREE.MathUtils.degToRad(state.pose.yaw),
+        THREE.MathUtils.degToRad(state.pose.roll),
+        'YXZ'
       );
-      const turnedDeg = Math.abs(THREE.MathUtils.radToDeg(heading - state.lastOrthoCapturePose.yaw));
+      return new THREE.Quaternion().setFromEuler(euler);
+    }
 
-      // Capture a keyframe whenever moving >= 0.35m or turning >= 12 deg (or initial frame)
-      if (state.orthoKeyframes.length > 0 && movedDist < 0.35 && turnedDeg < 12.0 && (now - state.lastOrthoCaptureTime) < 2500) {
-        return;
+    function captureOrthoKeyframeNow(forceCapture = false) {
+      if (!videoElem || videoElem.readyState < 2) return false;
+
+      const camQuat = getCameraEffectiveQuaternion();
+      const forwardDir = new THREE.Vector3(0, 0, -1).applyQuaternion(camQuat).normalize();
+      const nadirCos = Math.max(0.0, -forwardDir.y);
+
+      // Compute aspect-matched focal lengths from live video dimensions
+      const vidW = videoElem.videoWidth || 1280;
+      const vidH = videoElem.videoHeight || 720;
+      const vidAspect = vidW / Math.max(1, vidH);
+
+      let capW = ORTHO_KF_W;
+      let capH = Math.round(ORTHO_KF_W / vidAspect);
+      if (capH > 420) {
+        capH = 420;
+        capW = Math.round(capH * vidAspect);
       }
 
-      state.lastOrthoCapturePose = { x: state.pose.x, z: state.pose.z, yaw: heading };
-      state.lastOrthoCaptureTime = now;
+      kfCaptureCanvas.width = capW;
+      kfCaptureCanvas.height = capH;
+      kfCaptureCtx.drawImage(videoElem, 0, 0, capW, capH);
+      const imgData = kfCaptureCtx.getImageData(0, 0, capW, capH);
 
-      kfCaptureCtx.drawImage(videoElem, 0, 0, ORTHO_KF_W, ORTHO_KF_H);
-      const imgData = kfCaptureCtx.getImageData(0, 0, ORTHO_KF_W, ORTHO_KF_H);
+      // Focal length in pixels matching the captured buffer's horizontal FOV
+      const focalPx = (capW * 0.5) / Math.tan((H_FOV_DEG * 0.5 * Math.PI) / 180.0);
 
-      // Camera World Position (assuming handheld height ~1.35m above ground plane Y=0)
-      const camPos = new THREE.Vector3(state.pose.x, Math.max(0.75, 1.35 + state.pose.y), state.pose.z);
-      const rotMat = new THREE.Matrix4().makeRotationFromQuaternion(state.avatarQuaternion);
+      // Store exact camera world position (initial camera starts at Y = 0; ground plane is at state.groundPlaneY)
+      const camPos = new THREE.Vector3(state.pose.x, state.pose.y, state.pose.z);
+      const rotMat = new THREE.Matrix4().makeRotationFromQuaternion(camQuat);
       const invRotMat = rotMat.clone().invert();
-      const forwardDir = new THREE.Vector3(0, 0, -1).applyQuaternion(state.avatarQuaternion).normalize();
-
-      // Compute Nadir Alignment Score: 1.0 when camera looks straight down (0, -1, 0), lower when oblique
-      const nadirCos = Math.max(0.15, -forwardDir.y);
 
       state.orthoKeyframes.push({
         camPos,
         invRotMat,
         forwardDir,
-        nadirCos,
+        nadirCos: Math.max(0.12, nadirCos),
+        width: capW,
+        height: capH,
+        focalPx,
         rgba: imgData.data
       });
 
       if (state.orthoKeyframes.length > MAX_ORTHO_KEYFRAMES) {
-        // Retain frames with better nadir view or evenly spaced coverage
-        state.orthoKeyframes.shift();
+        // Evict least-nadir frame rather than discarding steep overhead shots
+        let worstIdx = 0;
+        let lowestScore = Infinity;
+        for (let i = 0; i < state.orthoKeyframes.length - 1; i++) {
+          if (state.orthoKeyframes[i].nadirCos < lowestScore) {
+            lowestScore = state.orthoKeyframes[i].nadirCos;
+            worstIdx = i;
+          }
+        }
+        state.orthoKeyframes.splice(worstIdx, 1);
+      }
+
+      return true;
+    }
+
+    function maybeCaptureOrthoKeyframe(now) {
+      if (!videoElem || videoElem.readyState < 2) return;
+
+      const camQuat = getCameraEffectiveQuaternion();
+      const forwardDir = new THREE.Vector3(0, 0, -1).applyQuaternion(camQuat).normalize();
+      const nadirPct = Math.round(Math.max(0, -forwardDir.y) * 100);
+
+      if (camStatNadir) {
+        camStatNadir.textContent = `真下度 ${nadirPct}%`;
+      }
+      if (nadirHintBanner) {
+        if (state.viewMode === 'camera' && nadirPct < 25) {
+          nadirHintBanner.classList.remove('hidden');
+        } else {
+          nadirHintBanner.classList.add('hidden');
+        }
+      }
+
+      // Skip capturing when camera is pointed above horizon (forwardDir.y > 0.15)
+      if (forwardDir.y > 0.15) return;
+
+      const tiltEuler = new THREE.Euler().setFromQuaternion(camQuat, 'YXZ');
+      const movedDist = Math.hypot(
+        state.pose.x - state.lastOrthoCapturePose.x,
+        state.pose.y - state.lastOrthoCapturePose.y,
+        state.pose.z - state.lastOrthoCapturePose.z
+      );
+      const turnedDeg = Math.abs(THREE.MathUtils.radToDeg(tiltEuler.y - state.lastOrthoCapturePose.yaw)) +
+                        Math.abs(THREE.MathUtils.radToDeg(tiltEuler.x - state.lastOrthoCapturePose.pitch));
+
+      // Capture automatically every >= 0.14m move, >= 10 deg angle change, or every 1.2s
+      if (state.orthoKeyframes.length > 0 && movedDist < 0.14 && turnedDeg < 10.0 && (now - state.lastOrthoCaptureTime) < 1200) {
+        return;
+      }
+
+      if (captureOrthoKeyframeNow(false)) {
+        state.lastOrthoCapturePose = {
+          x: state.pose.x,
+          y: state.pose.y,
+          z: state.pose.z,
+          yaw: tiltEuler.y,
+          pitch: tiltEuler.x
+        };
+        state.lastOrthoCaptureTime = now;
+      }
+    }
+
+    /**
+     * Automatically estimates ground plane height Y_ground from the lowest 20th percentile
+     * of triangulated 3D feature points below camera height.
+     */
+    function estimateGroundHeightFromPointCloud() {
+      const floorCandidates = [];
+      for (let mp of state.triangulatedMapPoints) {
+        const relY = mp.position.y - state.pose.y;
+        if (relY < -0.30 && relY > -2.60) {
+          floorCandidates.push(mp.position.y);
+        }
+      }
+      if (floorCandidates.length >= 8) {
+        floorCandidates.sort((a, b) => a - b);
+        const idx = Math.floor(floorCandidates.length * 0.25);
+        state.groundPlaneY = Math.max(-2.50, Math.min(-0.30, floorCandidates[idx]));
+        sliderGroundHeight.value = state.groundPlaneY.toFixed(2);
+        labelGroundHeight.textContent = `${state.groundPlaneY.toFixed(2)}m`;
+        if (gridHelper3D) gridHelper3D.position.y = state.groundPlaneY;
       }
     }
 
@@ -780,8 +921,6 @@
 
     /**
      * Multi-Channel RGB Color-Edge Shi-Tomasi Corner Detector with Grid-NMS
-     * Computes structure tensor across all 3 RGB color channels (dR, dG, dB) plus chrominance
-     * contrast so boundaries between differently colored objects are strongly prioritized.
      */
     function extractColorEdgeCorners(data, maxCorners = 54) {
       const corners = [];
@@ -812,7 +951,6 @@
                   const idxU = ((y + dy - 1) * PROC_WIDTH + (x + dx)) * 4;
                   const idxD = ((y + dy + 1) * PROC_WIDTH + (x + dx)) * 4;
 
-                  // Multi-channel RGB spatial gradients (Di Zenzo color structure tensor)
                   const gxR = (data[idxR] - data[idxL]) * 0.5;
                   const gxG = (data[idxR + 1] - data[idxL + 1]) * 0.5;
                   const gxB = (data[idxR + 2] - data[idxL + 2]) * 0.5;
@@ -825,11 +963,10 @@
                   Iyy += gyR * gyR + gyG * gyG + gyB * gyB;
                   Ixy += gxR * gyR + gxG * gyG + gxB * gyB;
 
-                  // Chromaticity difference boost (R-G and B-G color contrast across edge)
                   const dRG_x = (data[idxR] - data[idxR + 1]) - (data[idxL] - data[idxL + 1]);
                   const dBG_x = (data[idxR + 2] - data[idxR + 1]) - (data[idxL + 2] - data[idxL + 1]);
                   const dRG_y = (data[idxD] - data[idxD + 1]) - (data[idxU] - data[idxU + 1]);
-                  const dBG_y = (data[idxD + 2] - data[idxD + 1]) - (data[idxU] - data[idxU + 1]);
+                  const dBG_y = (data[idxD + 2] - data[idxD + 1]) - (data[idxU + 2] - data[idxU + 1]);
                   colorDiffSum += Math.hypot(dRG_x, dBG_x, dRG_y, dBG_y);
                 }
               }
@@ -837,8 +974,6 @@
               const trace = Ixx + Iyy;
               const detTerm = Math.sqrt(Math.max(0, (Ixx - Iyy) * (Ixx - Iyy) + 4 * Ixy * Ixy));
               const lambdaMin = (trace - detTerm) * 0.5;
-
-              // Combine RGB corner strength with chromatic color-boundary weight
               const colorEdgeScore = lambdaMin * (1.0 + Math.min(2.5, colorDiffSum / 260.0));
 
               if (lambdaMin > 420 && colorEdgeScore > bestScore) {
@@ -1276,7 +1411,6 @@
         const projX = a.projU * scaleX;
         const projY = a.projV * scaleY;
 
-        // 1. Optical Flow Motion Trail
         if (a.trail && a.trail.length > 1) {
           trackingCtx.beginPath();
           for (let i = 0; i < a.trail.length; i++) {
@@ -1290,7 +1424,6 @@
           trackingCtx.stroke();
         }
 
-        // 2. PnP Reprojection Residual Vector
         trackingCtx.beginPath();
         trackingCtx.moveTo(obsX, obsY);
         trackingCtx.lineTo(projX, projY);
@@ -1298,7 +1431,6 @@
         trackingCtx.lineWidth = 1.5;
         trackingCtx.stroke();
 
-        // 3. Color-Edge Keypoint Marker
         trackingCtx.beginPath();
         trackingCtx.arc(obsX, obsY, a.isTriangulated ? 5.5 : 4.2, 0, Math.PI * 2);
         trackingCtx.fillStyle = a.isTriangulated ? '#10b981' : '#22d3ee';
@@ -1332,10 +1464,9 @@
       dirLight.position.set(10, 25, 15);
       scene.add(dirLight);
 
-      // 100m x 100m Outdoor Metric Grid (1 cell = 5.0m)
-      const grid = new THREE.GridHelper(100, 20, 0x38bdf8, 0x1e293b);
-      grid.position.y = -1.20;
-      scene.add(grid);
+      gridHelper3D = new THREE.GridHelper(100, 20, 0x38bdf8, 0x1e293b);
+      gridHelper3D.position.y = state.groundPlaneY;
+      scene.add(gridHelper3D);
 
       trajectoryMeshGroup = new THREE.Group();
       scene.add(trajectoryMeshGroup);
@@ -1355,7 +1486,6 @@
       );
       scene.add(currentMarkerMesh);
 
-      // World-Level Horizon Reference Ring
       const horizonGeo = new THREE.RingGeometry(0.46, 0.49, 48);
       horizonGeo.rotateX(-Math.PI / 2);
       levelHorizonRingMesh = new THREE.Mesh(
@@ -1364,7 +1494,6 @@
       );
       scene.add(levelHorizonRingMesh);
 
-      // Smartphone 3D Pose Avatar + Frustum + Heading Arrow + Gold Attitude Ring
       cameraAvatarGroup = new THREE.Group();
 
       const phoneBody = new THREE.Mesh(
@@ -1418,7 +1547,7 @@
       if (!scene || !renderer3D) return;
 
       cameraAvatarGroup.position.set(state.pose.x, state.pose.y, state.pose.z);
-      cameraAvatarGroup.quaternion.copy(state.avatarQuaternion);
+      cameraAvatarGroup.quaternion.copy(getCameraEffectiveQuaternion());
 
       if (levelHorizonRingMesh) {
         levelHorizonRingMesh.position.set(state.pose.x, state.pose.y, state.pose.z);
@@ -1467,7 +1596,7 @@
           const p = pts[i];
           const pGeo = new THREE.BufferGeometry().setFromPoints([
             new THREE.Vector3(p.x, p.y, p.z),
-            new THREE.Vector3(p.x, -1.2, p.z)
+            new THREE.Vector3(p.x, state.groundPlaneY, p.z)
           ]);
           const line = new THREE.Line(
             pGeo,
@@ -1524,11 +1653,10 @@
     }
 
     // ==========================================
-    // 7. ON-DEMAND NADIR-WEIGHTED 2D ORTHOMOSAIC RECONSTRUCTION
+    // 7. TRUE TOP-DOWN (NADIR) 2D ORTHOMOSAIC RECONSTRUCTION
     // ==========================================
     function triggerOrthomosaicReconstruction() {
       orthoRenderingBadge.classList.remove('hidden');
-      // Yield 1 frame so spinner renders smoothly before inverse ray-casting
       requestAnimationFrame(() => {
         setTimeout(() => {
           reconstructTopDownOrthomosaic();
@@ -1538,37 +1666,41 @@
     }
 
     /**
-     * Reconstructs a true top-down (bird's-eye) 2D Orthomosaic image by inverse ray-casting
-     * every ground pixel (X, Z, Y=0) back into captured keyframe cameras, weighting pixels
-     * viewed closest to vertical (nadir) and closest to optical center to eliminate distortion.
+     * Exact Inverse Ray-to-Ground-Plane Orthophoto Mosaic:
+     * For every output ground pixel (Xw, state.groundPlaneY, Zw), casts into every stored
+     * keyframe camera via Pc = q_k^-1 * (Pw - C_k), rejects oblique grazing rays (cosNadir < 0.22),
+     * and blends bilinear RGB samples weighted by (cosNadir)^4 * edgeFeather / distance^2.
      */
     function reconstructTopDownOrthomosaic() {
       const W = exportMapCanvas.width;   // 1200
       const H = exportMapCanvas.height;  // 1200
       const ctx = exportMapCtx;
+      const groundY = state.groundPlaneY;
 
       // 1. Dark Map Paper Base
       ctx.fillStyle = '#070d19';
       ctx.fillRect(0, 0, W, H);
 
-      // 2. Compute World Bounding Box (X, Z) from trajectory, keypoints & keyframe footprints
-      let minX = Math.min(-2.0, state.pose.x - 2.0);
-      let maxX = Math.max(2.0, state.pose.x + 2.0);
-      let minZ = Math.min(-2.0, state.pose.z - 2.0);
-      let maxZ = Math.max(2.0, state.pose.z + 2.0);
+      // 2. Compute World Bounding Box (X, Z) from trajectory, keypoints & keyframe ground footprints
+      let minX = Math.min(-1.8, state.pose.x - 1.8);
+      let maxX = Math.max(1.8, state.pose.x + 1.8);
+      let minZ = Math.min(-1.8, state.pose.z - 1.8);
+      let maxZ = Math.max(1.8, state.pose.z + 1.8);
 
       state.trajectory3D.forEach(p => {
-        if (p.x - 2.5 < minX) minX = p.x - 2.5;
-        if (p.x + 2.5 > maxX) maxX = p.x + 2.5;
-        if (p.z - 2.5 < minZ) minZ = p.z - 2.5;
-        if (p.z + 2.5 > maxZ) maxZ = p.z + 2.5;
+        if (p.x - 2.0 < minX) minX = p.x - 2.0;
+        if (p.x + 2.0 > maxX) maxX = p.x + 2.0;
+        if (p.z - 2.0 < minZ) minZ = p.z - 2.0;
+        if (p.z + 2.0 > maxZ) maxZ = p.z + 2.0;
       });
 
       state.orthoKeyframes.forEach(kf => {
-        if (kf.camPos.x - 3.5 < minX) minX = kf.camPos.x - 3.5;
-        if (kf.camPos.x + 3.5 > maxX) maxX = kf.camPos.x + 3.5;
-        if (kf.camPos.z - 3.5 < minZ) minZ = kf.camPos.z - 3.5;
-        if (kf.camPos.z + 3.5 > maxZ) maxZ = kf.camPos.z + 3.5;
+        const heightAboveFloor = Math.max(0.4, kf.camPos.y - groundY);
+        const footprintRadius = Math.min(4.5, heightAboveFloor * 2.2);
+        if (kf.camPos.x - footprintRadius < minX) minX = kf.camPos.x - footprintRadius;
+        if (kf.camPos.x + footprintRadius > maxX) maxX = kf.camPos.x + footprintRadius;
+        if (kf.camPos.z - footprintRadius < minZ) minZ = kf.camPos.z - footprintRadius;
+        if (kf.camPos.z + footprintRadius > maxZ) maxZ = kf.camPos.z + footprintRadius;
       });
 
       if (chkExportPoints.checked) {
@@ -1580,9 +1712,9 @@
         });
       }
 
-      const spanX = Math.max(5.0, maxX - minX);
-      const spanZ = Math.max(5.0, maxZ - minZ);
-      const maxSpan = Math.max(spanX, spanZ) * 1.15;
+      const spanX = Math.max(3.6, maxX - minX);
+      const spanZ = Math.max(3.6, maxZ - minZ);
+      const maxSpan = Math.max(spanX, spanZ) * 1.12;
       const centerX = (minX + maxX) * 0.5;
       const centerZ = (minZ + maxZ) * 0.5;
 
@@ -1599,14 +1731,12 @@
 
       // 3. Inverse Ray-to-Ground-Plane Nadir-Weighted Orthomosaic Synthesis
       const kfs = state.orthoKeyframes;
+      let validGroundPixels = 0;
+
       if (chkExportPhoto.checked && kfs.length > 0) {
-        // Render at 480x480 orthomosaic grid and upscale cleanly into map viewport
-        const ORTHO_GRID = 480;
+        const ORTHO_GRID = 600; // 600x600 high-resolution ground reconstruction grid
         const orthoImg = ctx.createImageData(ORTHO_GRID, ORTHO_GRID);
         const out = orthoImg.data;
-
-        const halfKF_W = ORTHO_KF_W * 0.5;
-        const halfKF_H = ORTHO_KF_H * 0.5;
         const relVec = new THREE.Vector3();
 
         for (let gy = 0; gy < ORTHO_GRID; gy++) {
@@ -1622,33 +1752,45 @@
             for (let k = 0; k < kfs.length; k++) {
               const kf = kfs[k];
               const dx = wx - kf.camPos.x;
-              const dy = 0.0 - kf.camPos.y; // Ground plane Y = 0
+              const dy = groundY - kf.camPos.y; // True height delta from camera to ground plane
               const dz = wz - kf.camPos.z;
 
-              const distSq = dx * dx + dy * dy + dz * dz;
-              if (distSq > 64.0) continue; // Ignore ground pixels > 8m away from camera
+              // Ground point must be below the camera
+              if (dy >= -0.15) continue;
 
+              const distSq = dx * dx + dy * dy + dz * dz;
+              if (distSq > 49.0) continue; // Max 7m ground radius per frame
+
+              const dist = Math.sqrt(distSq);
+              const rayDownCos = -dy / dist; // cos(off-nadir angle): 1.0 = straight down, 0.0 = horizon
+
+              // Reject shallow grazing rays (< 0.22, i.e., >77 deg off-nadir) so walls/sky never smear
+              if (rayDownCos < 0.22) continue;
+
+              // Transform ground point Pw into keyframe camera local coordinates
               relVec.set(dx, dy, dz).applyMatrix4(kf.invRotMat);
               const depth = -relVec.z;
-              if (depth < 0.35 || depth > 8.0) continue;
+              if (depth < 0.20 || depth > 7.5) continue;
 
-              const u = halfKF_W + ORTHO_FOCAL_PX * (relVec.x / depth);
-              const v = halfKF_H - ORTHO_FOCAL_PX * (relVec.y / depth);
+              const halfW = kf.width * 0.5;
+              const halfH = kf.height * 0.5;
+              const u = halfW + kf.focalPx * (relVec.x / depth);
+              const v = halfH - kf.focalPx * (relVec.y / depth);
 
-              if (u < 2 || u >= ORTHO_KF_W - 2 || v < 2 || v >= ORTHO_KF_H - 2) continue;
+              if (u < 2 || u >= kf.width - 2 || v < 2 || v >= kf.height - 2) continue;
 
-              // Center-of-lens radial weight (suppresses lens edge distortion)
-              const normU = (u - halfKF_W) / halfKF_W;
-              const normV = (v - halfKF_H) / halfKF_H;
-              const radialSq = normU * normU + normV * normV;
-              if (radialSq > 0.95) continue;
+              // Smooth edge feathering near image borders to eliminate seam lines
+              const normU = Math.abs(u - halfW) / halfW;
+              const normV = Math.abs(v - halfH) / halfH;
+              const borderDist = Math.min(1.0 - normU, 1.0 - normV);
+              if (borderDist <= 0.02) continue;
+              const edgeFeather = Math.min(1.0, borderDist * 5.0);
 
-              // Nadir (top-down vertical) priority weight: favors rays pointing straight down
-              const invDist = 1.0 / Math.sqrt(distSq);
-              const rayDownCos = Math.max(0.05, -dy * invDist);
-              const weight = (1.0 - radialSq * 0.85) * (rayDownCos * rayDownCos * kf.nadirCos) * invDist;
+              // Strong Nadir (top-down vertical) priority: (cosNadir)^4 * edgeFeather / dist^2
+              const nadirWeight = rayDownCos * rayDownCos * rayDownCos * rayDownCos;
+              const weight = (nadirWeight * kf.nadirCos * edgeFeather) / (distSq + 0.05);
 
-              // Bilinear texture sample
+              // Bilinear RGB texture sample
               const u0 = u | 0;
               const v0 = v | 0;
               const fu = u - u0;
@@ -1658,9 +1800,10 @@
               const w01 = (1 - fu) * fv;
               const w11 = fu * fv;
 
-              const i00 = (v0 * ORTHO_KF_W + u0) * 4;
+              const rowStride = kf.width * 4;
+              const i00 = v0 * rowStride + u0 * 4;
               const i10 = i00 + 4;
-              const i01 = i00 + ORTHO_KF_W * 4;
+              const i01 = i00 + rowStride;
               const i11 = i01 + 4;
 
               const r = kf.rgba[i00] * w00 + kf.rgba[i10] * w10 + kf.rgba[i01] * w01 + kf.rgba[i11] * w11;
@@ -1674,11 +1817,12 @@
             }
 
             const pIdx = (gy * ORTHO_GRID + gx) * 4;
-            if (sumW > 0.0001) {
+            if (sumW > 0.00001) {
               out[pIdx] = (sumR / sumW) | 0;
               out[pIdx + 1] = (sumG / sumW) | 0;
               out[pIdx + 2] = (sumB / sumW) | 0;
               out[pIdx + 3] = 255;
+              validGroundPixels++;
             } else {
               out[pIdx] = 7;
               out[pIdx + 1] = 13;
@@ -1700,10 +1844,10 @@
       }
 
       // 4. Metric Coordinate Grid Overlay
-      const niceSteps = [1, 2, 5, 10, 20, 50];
+      const niceSteps = [0.5, 1, 2, 5, 10, 20, 50];
       let gridStepMeters = niceSteps[0];
       for (let s of niceSteps) {
-        if (s * pxPerMeter >= 90) {
+        if (s * pxPerMeter >= 85) {
           gridStepMeters = s;
           break;
         }
@@ -1713,7 +1857,7 @@
       const originMapX = worldToMapX(0);
       const originMapY = worldToMapY(0);
 
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.24)';
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.26)';
       ctx.lineWidth = 1.5;
 
       for (let gx = originMapX % gridStepPx; gx < W; gx += gridStepPx) {
@@ -1739,7 +1883,7 @@
 
       // 5. Plot Scanned 3D RGB Color-Edge Point Cloud Landmarks
       if (chkExportPoints.checked && state.triangulatedMapPoints.length > 0) {
-        const ptRadius = Math.max(3, Math.min(7.5, pxPerMeter * 0.07));
+        const ptRadius = Math.max(3, Math.min(7.5, pxPerMeter * 0.065));
         for (let mp of state.triangulatedMapPoints) {
           const mx = worldToMapX(mp.position.x);
           const my = worldToMapY(mp.position.z);
@@ -1762,7 +1906,7 @@
         ctx.lineJoin = 'round';
         ctx.lineWidth = 8;
         ctx.strokeStyle = '#38bdf8';
-        ctx.shadowColor = 'rgba(0, 0, 0, 0.8)';
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
         ctx.shadowBlur = 8;
 
         ctx.beginPath();
@@ -1793,7 +1937,7 @@
       const curMapX = worldToMapX(state.pose.x);
       const curMapY = worldToMapY(state.pose.z);
 
-      const tiltEuler = new THREE.Euler().setFromQuaternion(state.avatarQuaternion, 'YXZ');
+      const tiltEuler = new THREE.Euler().setFromQuaternion(getCameraEffectiveQuaternion(), 'YXZ');
       const headingRad = tiltEuler.y;
 
       ctx.save();
@@ -1835,7 +1979,7 @@
       const dateStr = new Date().toLocaleString('ja-JP');
       ctx.fillStyle = '#94a3b8';
       ctx.font = '22px monospace';
-      ctx.fillText(`${dateStr}  |  ${APP_BUILD_VERSION}  |  KF:${kfs.length}枚`, 44, 82);
+      ctx.fillText(`${dateStr}  |  ${APP_BUILD_VERSION}  |  コマ:${kfs.length}枚`, 44, 82);
 
       // Compass Badge
       ctx.save();
@@ -1861,7 +2005,7 @@
       ctx.fillStyle = '#f8fafc';
       ctx.font = 'bold 26px monospace';
       ctx.fillText(
-        `現在地: X=${state.pose.x.toFixed(2)}m  Z=${state.pose.z.toFixed(2)}m  Y=${state.pose.y.toFixed(2)}m`,
+        `現在地: X=${state.pose.x.toFixed(2)}m  Z=${state.pose.z.toFixed(2)}m  床Y=${groundY.toFixed(2)}m`,
         44,
         H - 54
       );
@@ -1889,10 +2033,14 @@
       ctx.fillStyle = '#ffffff';
       ctx.font = 'bold 24px monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(`${gridStepMeters}.0 m`, (barLeft + barRight) * 0.5, barY - 18);
+      ctx.fillText(`${gridStepMeters} m`, (barLeft + barRight) * 0.5, barY - 18);
       ctx.textAlign = 'left';
 
-      orthoStatusDesc.textContent = `オルソ生成完了 (キーフレーム ${kfs.length}枚合成 / 1マス ${gridStepMeters}m)`;
+      if (validGroundPixels === 0 && kfs.length > 0) {
+        orthoStatusDesc.textContent = `床面が視野外です。カメラを下向きにするか床面高さを調整してください`;
+      } else {
+        orthoStatusDesc.textContent = `オルソ合成完了 (${kfs.length}コマ / 床面Y=${groundY.toFixed(2)}m / 1マス=${gridStepMeters}m)`;
+      }
     }
 
     function download2DMapPNG() {
@@ -1924,7 +2072,7 @@
       state.triangulatedMapPoints = [];
       state.trajectory3D = [];
       state.orthoKeyframes = [];
-      state.lastOrthoCapturePose = { x: 999, z: 999, yaw: 999 };
+      state.lastOrthoCapturePose = { x: 999, y: 999, z: 999, yaw: 999, pitch: 999 };
       prevGrayFrame = null;
 
       while (trajectoryMeshGroup.children.length > 0) {

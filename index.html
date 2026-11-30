@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>GPS-less Visual SLAM 3-Mode Ortho Map (v2026.11.30-0838)</title>
+  <title>GPS-less Visual SLAM Current Location Map (v2026.11.30-1542)</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Three.js for 3D Spatial Rendering -->
@@ -79,10 +79,10 @@
         <div id="status-indicator" class="w-2.5 h-2.5 rounded-full bg-amber-500 status-pulse shrink-0"></div>
         <span class="text-[11px] font-bold tracking-wider uppercase text-sky-400 truncate">Visual SLAM Map</span>
         <span id="app-build-ver" class="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-cyan-950 text-cyan-300 border border-cyan-400/50 shrink-0">
-          v2026.11.30-0838
+          v2026.11.30-1542
         </span>
       </div>
-      <div id="status-text" class="text-[11px] font-bold text-slate-200 truncate max-w-[165px] text-right">
+      <div id="status-text" class="text-[11px] font-bold text-slate-200 truncate max-w-[175px] text-right">
         カメラ待機中...
       </div>
     </div>
@@ -113,7 +113,7 @@
       <!-- Color-Edge Shi-Tomasi Keypoints, Trails & PnP Reprojection Overlay -->
       <canvas id="tracking-canvas" class="absolute inset-0 w-full h-full z-20 pointer-events-none"></canvas>
 
-      <!-- Active Color-Edge Telemetry Pill -->
+      <!-- Active Telemetry Pills (Top Left) -->
       <div class="absolute top-32 left-3.5 z-30 pointer-events-none flex flex-col space-y-1.5">
         <div class="px-3 py-1 rounded-full text-[10px] font-mono bg-black/75 backdrop-blur-md border border-emerald-400/40 text-emerald-200 w-max flex items-center gap-1.5 shadow-lg">
           <i class="fa-solid fa-crosshairs text-emerald-400"></i>
@@ -123,6 +123,10 @@
           <i class="fa-solid fa-images text-sky-400"></i>
           <span>オルソ撮影コマ: <strong id="cam-stat-kf" class="text-white">0</strong> 枚 (<strong id="cam-stat-nadir" class="text-amber-300">真下度 0%</strong>)</span>
         </div>
+        <div id="zupt-lock-pill" class="px-3 py-1 rounded-full text-[10px] font-mono bg-indigo-950/85 backdrop-blur-md border border-indigo-400/50 text-indigo-200 w-max flex items-center gap-1.5 shadow-lg">
+          <i class="fa-solid fa-compass text-indigo-400"></i>
+          <span id="zupt-lock-label">静止・純粋回転ロック待機</span>
+        </div>
         <div class="flex items-center space-x-2 text-[9px] bg-black/70 px-2.5 py-1 rounded-full border border-white/10 w-max text-slate-200">
           <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></span>3D確定点</span>
           <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-cyan-400 inline-block"></span>色エッジ点</span>
@@ -130,7 +134,7 @@
         </div>
       </div>
 
-      <!-- Downward Tilt Guidance Banner when camera points near horizon -->
+      <!-- Downward Tilt Guidance Banner -->
       <div id="nadir-hint-banner" class="hidden absolute bottom-48 left-1/2 -translate-x-1/2 z-30 pointer-events-none px-3.5 py-1.5 rounded-full bg-amber-950/90 border border-amber-400/50 text-amber-200 text-[10px] font-bold shadow-xl whitespace-nowrap flex items-center gap-1.5">
         <i class="fa-solid fa-arrow-down text-amber-400 animate-bounce"></i>
         <span>床・地面を少し見下ろすと鮮明な2Dオルソ写真が撮れます</span>
@@ -184,7 +188,7 @@
           </div>
         </div>
 
-        <!-- Ground Plane Height Calibration Slider (Focuses the floor plane for crisp orthophoto stitching) -->
+        <!-- Ground Plane Height Calibration Slider -->
         <div class="mt-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900/90 border border-white/10 flex items-center justify-between gap-2 shrink-0">
           <span class="text-[10px] font-bold text-cyan-300 whitespace-nowrap">
             <i class="fa-solid fa-ruler-vertical mr-1"></i>床面高さ: <strong id="label-ground-height" class="text-white font-mono">-1.25m</strong>
@@ -228,7 +232,7 @@
       </div>
     </div>
 
-    <!-- TAPPABLE PICTURE-IN-PICTURE (PiP) WINDOW (Shown in Camera & 3D Map modes) -->
+    <!-- TAPPABLE PICTURE-IN-PICTURE (PiP) WINDOW -->
     <div id="pip-window" class="pip-container absolute top-32 right-3.5 z-30 cursor-pointer glass-panel flex flex-col items-center justify-center">
       <div id="pip-content" class="relative w-full h-full overflow-hidden flex items-center justify-center"></div>
       <span id="pip-label" class="absolute bottom-1.5 left-1.5 right-1.5 text-center z-40 px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-black/80 text-sky-300 border border-sky-400/30 pointer-events-none">
@@ -291,10 +295,10 @@
       <span class="text-xs font-bold">原点リセット</span>
     </button>
 
-    <!-- 3. Switch to 2D Ortho Map & Generate -->
+    <!-- 3. Save 2D Ortho Map PNG -->
     <button id="btn-open-map-export" class="py-2.5 px-2 rounded-2xl bg-sky-500/25 hover:bg-sky-500/35 border border-sky-400/50 flex items-center justify-center space-x-1.5 text-sky-100 active:scale-95 transition">
-      <i class="fa-solid fa-map text-xs text-sky-300"></i>
-      <span class="text-xs font-bold">2Dオルソ表示</span>
+      <i class="fa-solid fa-download text-xs text-sky-300"></i>
+      <span class="text-xs font-bold">2D地図保存</span>
     </button>
   </footer>
 
@@ -303,11 +307,16 @@
 
   <script>
     /**
-     * GPS-less Visual SLAM 3-Mode Current Location & True Top-Down Orthophoto Map App
-     * Modes: 'camera' | '3d' | '2d'
-     * Version: v2026.11.30-0838
+     * GPS-less Visual SLAM Current Location & True Top-Down Orthophoto Map App
+     * Features:
+     * - Pure-Rotation / Zero-Velocity Update (ZUPT) constraint using gyroscope angular velocity
+     *   and de-rotated optical flow residuals to eliminate backward (+Z) drift when turning in place.
+     * - Three-Mode Navigation ('camera', '3d', '2d')
+     * - Multi-Channel RGB Color-Edge Shi-Tomasi Corner Detection & Tracking
+     * - Nadir-Weighted (cos^4) Inverse Ray-to-Ground-Plane 2D Orthomosaic Photo Reconstruction (1200x1200 PNG)
+     * Version: v2026.11.30-1542
      */
-    const APP_BUILD_VERSION = "v2026.11.30-0838";
+    const APP_BUILD_VERSION = "v2026.11.30-1542";
 
     // Pinhole Camera Intrinsics (iPhone Rear Wide ~68 deg horizontal FOV)
     const PROC_WIDTH = 240;
@@ -322,15 +331,24 @@
     const OUTDOOR_INITIAL_PRIOR = 4.5;
     const MAX_MAP_POINTS = 8000;
 
-    // High-Res Keyframe Capture Buffer for True Nadir-Weighted Top-Down Orthophoto Reconstruction
-    const ORTHO_KF_W = 320;
-    const ORTHO_KF_H = 240;
-    const MAX_ORTHO_KEYFRAMES = 120;
+    // Keyframe Capture Buffer (640x480 base aspect) for Nadir-Weighted Orthophoto Reconstruction
+    const ORTHO_KF_W = 640;
+    const ORTHO_KF_H = 480;
+    const MAX_ORTHO_KEYFRAMES = 96;
 
     const kfCaptureCanvas = document.createElement('canvas');
     kfCaptureCanvas.width = ORTHO_KF_W;
     kfCaptureCanvas.height = ORTHO_KF_H;
     const kfCaptureCtx = kfCaptureCanvas.getContext('2d', { willReadFrequently: true });
+
+    // Live Ground Orthomosaic Canvas for 3D Map Ground Plane Texture
+    const LIVE_ORTHO_RES = 1024;
+    const LIVE_ORTHO_SPAN_M = 40.0; // 40m x 40m ground area around origin
+    const liveOrthoCanvas = document.createElement('canvas');
+    liveOrthoCanvas.width = LIVE_ORTHO_RES;
+    liveOrthoCanvas.height = LIVE_ORTHO_RES;
+    const liveOrthoCtx = liveOrthoCanvas.getContext('2d');
+    let liveOrthoTexture = null;
 
     const state = {
       isCameraReady: false,
@@ -340,7 +358,6 @@
       lastFrameTime: performance.now(),
 
       // Current Camera Pose in Right-Handed Y-up World (+X: Right, +Y: Up, -Z: Forward)
-      // Camera starts at origin (0, 0, 0); floor/ground plane sits at groundPlaneY (default -1.25m)
       pose: {
         x: 0, y: 0, z: 0,
         pitch: 0, yaw: 0, roll: 0
@@ -349,7 +366,14 @@
 
       // 3D Avatar Quaternion Orientation (Gimbal-lock-free tilt representation)
       avatarQuaternion: new THREE.Quaternion(),
+      prevFrameQuaternion: null,
       yawCalibrationQuat: null,
+
+      // Gyroscope Angular Velocity & ZUPT Pure-Rotation Lock State
+      angularVelocityDegPerSec: 0,
+      prevEulerForRate: null,
+      isPureRotationLocked: true,
+      zuptTranslationConfidence: 0,
 
       lastPose: { x: 0, y: 0, z: 0 },
       lastOrthoCapturePose: { x: 999, y: 999, z: 999, yaw: 999, pitch: 999 },
@@ -372,7 +396,7 @@
       triangulatedMapPoints: [],
       trajectory3D: [],
 
-      // Stored Keyframe Snapshots for Top-Down 2D Orthophoto Reconstruction
+      // Stored 640x480 Keyframe Snapshots for Top-Down 2D Orthophoto Reconstruction
       orthoKeyframes: [],
 
       // Visualization Settings
@@ -405,6 +429,8 @@
     const camStat3D = document.getElementById('cam-stat-3d');
     const camStatKf = document.getElementById('cam-stat-kf');
     const camStatNadir = document.getElementById('cam-stat-nadir');
+    const zuptLockPill = document.getElementById('zupt-lock-pill');
+    const zuptLockLabel = document.getElementById('zupt-lock-label');
     const nadirHintBanner = document.getElementById('nadir-hint-banner');
 
     const posXElem = document.getElementById('pos-x');
@@ -438,7 +464,7 @@
     let prevGrayFrame = null;
 
     // --- Three.js Scene Objects ---
-    let scene, camera3D, renderer3D, gridHelper3D;
+    let scene, camera3D, renderer3D, gridHelper3D, groundOrthoMesh3D;
     let trajectoryMeshGroup, pillarsGroup;
     let startMarkerMesh, currentMarkerMesh;
     let pointCloudParticles, pointCloudGeometry;
@@ -457,6 +483,7 @@
       procCanvas.width = PROC_WIDTH;
       procCanvas.height = PROC_HEIGHT;
 
+      clearLiveOrthoTexture();
       initThreeJS();
       resizeCanvases();
       window.addEventListener('resize', resizeCanvases);
@@ -467,6 +494,12 @@
       await startCameraAndSensors();
       requestAnimationFrame(mainLoop);
     });
+
+    function clearLiveOrthoTexture() {
+      liveOrthoCtx.fillStyle = '#070d19';
+      liveOrthoCtx.fillRect(0, 0, LIVE_ORTHO_RES, LIVE_ORTHO_RES);
+      if (liveOrthoTexture) liveOrthoTexture.needsUpdate = true;
+    }
 
     function resizeCanvases() {
       const width = window.innerWidth;
@@ -506,6 +539,9 @@
             stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
           }
 
+          videoElem.setAttribute('playsinline', '');
+          videoElem.setAttribute('webkit-playsinline', '');
+          videoElem.muted = true;
           videoElem.srcObject = stream;
         }
 
@@ -546,7 +582,15 @@
       segBtnCamera.addEventListener('click', () => setViewMode('camera'));
       segBtn3D.addEventListener('click', () => setViewMode('3d'));
       segBtn2D.addEventListener('click', () => setViewMode('2d'));
-      btnOpenMapExport.addEventListener('click', () => setViewMode('2d'));
+
+      // Bottom Dock "2D地図保存" opens 2D Map view & triggers PNG download
+      btnOpenMapExport.addEventListener('click', () => {
+        if (state.viewMode !== '2d') {
+          setViewMode('2d');
+        } else {
+          download2DMapPNG();
+        }
+      });
 
       // PiP Quick Swap between Camera & 3D Map
       pipWindow.addEventListener('click', () => {
@@ -564,6 +608,7 @@
         state.groundPlaneY = parseFloat(e.target.value);
         labelGroundHeight.textContent = `${state.groundPlaneY.toFixed(2)}m`;
         if (gridHelper3D) gridHelper3D.position.y = state.groundPlaneY;
+        if (groundOrthoMesh3D) groundOrthoMesh3D.position.y = state.groundPlaneY + 0.005;
       });
       sliderGroundHeight.addEventListener('change', triggerOrthomosaicReconstruction);
 
@@ -735,7 +780,6 @@
         pipContent.appendChild(videoElem);
         pipLabel.textContent = "カメラ映像";
       } else {
-        // '2d' Dedicated Top-Down Orthomosaic Viewer
         ortho2DViewport.className = "absolute inset-0 w-full h-full z-10 opacity-100 pointer-events-auto transition-opacity duration-300 bg-slate-950 flex flex-col pt-28 pb-48 px-3.5";
         cameraViewport.className = "absolute inset-0 w-full h-full z-0 opacity-0 pointer-events-none transition-opacity duration-300";
         threeViewport.className = "absolute inset-0 w-full h-full z-0 opacity-0 pointer-events-none transition-opacity duration-300";
@@ -753,10 +797,9 @@
     }
 
     // ==========================================
-    // 3. KEYFRAME CAPTURE FOR TRUE TOP-DOWN (NADIR) ORTHOPHOTO
+    // 3. KEYFRAME CAPTURE & LIVE ORTHOMOSAIC PROJECTION
     // ==========================================
     function getCameraEffectiveQuaternion() {
-      // Uses exact W3C 3D quaternion when gyro is active, or falls back to pose Euler
       if (state.yawCalibrationQuat !== null) {
         return state.avatarQuaternion.clone();
       }
@@ -769,6 +812,65 @@
       return new THREE.Quaternion().setFromEuler(euler);
     }
 
+    /**
+     * Stamps the current camera frame onto the live 3D ground orthomosaic texture
+     */
+    function stampFrameOntoLiveGroundOrtho(kf) {
+      const groundY = state.groundPlaneY;
+      const heightAboveFloor = kf.camPos.y - groundY;
+      if (heightAboveFloor < 0.25 || kf.nadirCos < 0.22) return;
+
+      const pxPerM = LIVE_ORTHO_RES / LIVE_ORTHO_SPAN_M;
+      const halfSpan = LIVE_ORTHO_SPAN_M * 0.5;
+      const radiusM = Math.min(4.0, heightAboveFloor * 2.0);
+
+      const minGx = Math.max(0, Math.floor((kf.camPos.x - radiusM + halfSpan) * pxPerM));
+      const maxGx = Math.min(LIVE_ORTHO_RES - 1, Math.ceil((kf.camPos.x + radiusM + halfSpan) * pxPerM));
+      const minGz = Math.max(0, Math.floor((kf.camPos.z - radiusM + halfSpan) * pxPerM));
+      const maxGz = Math.min(LIVE_ORTHO_RES - 1, Math.ceil((kf.camPos.z + radiusM + halfSpan) * pxPerM));
+
+      const w = maxGx - minGx + 1;
+      const h = maxGz - minGz + 1;
+      if (w <= 0 || h <= 0) return;
+
+      const img = liveOrthoCtx.getImageData(minGx, minGz, w, h);
+      const data = img.data;
+      const relVec = new THREE.Vector3();
+      const halfW = kf.width * 0.5;
+      const halfH = kf.height * 0.5;
+
+      for (let pz = 0; pz < h; pz++) {
+        const wz = ((minGz + pz + 0.5) / pxPerM) - halfSpan;
+        const dz = wz - kf.camPos.z;
+        const dy = groundY - kf.camPos.y;
+
+        for (let px = 0; px < w; px++) {
+          const wx = ((minGx + px + 0.5) / pxPerM) - halfSpan;
+          const dx = wx - kf.camPos.x;
+
+          relVec.set(dx, dy, dz).applyMatrix4(kf.invRotMat);
+          const depth = -relVec.z;
+          if (depth < 0.25 || depth > 6.5) continue;
+
+          const u = (halfW + kf.focalPx * (relVec.x / depth)) | 0;
+          const v = (halfH - kf.focalPx * (relVec.y / depth)) | 0;
+          if (u < 2 || u >= kf.width - 2 || v < 2 || v >= kf.height - 2) continue;
+
+          const srcIdx = (v * kf.width + u) * 4;
+          const dstIdx = (pz * w + px) * 4;
+          const alpha = Math.min(0.85, 0.35 + kf.nadirCos * 0.5);
+
+          data[dstIdx] = (data[dstIdx] * (1 - alpha) + kf.rgba[srcIdx] * alpha) | 0;
+          data[dstIdx + 1] = (data[dstIdx + 1] * (1 - alpha) + kf.rgba[srcIdx + 1] * alpha) | 0;
+          data[dstIdx + 2] = (data[dstIdx + 2] * (1 - alpha) + kf.rgba[srcIdx + 2] * alpha) | 0;
+          data[dstIdx + 3] = 255;
+        }
+      }
+
+      liveOrthoCtx.putImageData(img, minGx, minGz);
+      if (liveOrthoTexture) liveOrthoTexture.needsUpdate = true;
+    }
+
     function captureOrthoKeyframeNow(forceCapture = false) {
       if (!videoElem || videoElem.readyState < 2) return false;
 
@@ -776,15 +878,14 @@
       const forwardDir = new THREE.Vector3(0, 0, -1).applyQuaternion(camQuat).normalize();
       const nadirCos = Math.max(0.0, -forwardDir.y);
 
-      // Compute aspect-matched focal lengths from live video dimensions
       const vidW = videoElem.videoWidth || 1280;
       const vidH = videoElem.videoHeight || 720;
       const vidAspect = vidW / Math.max(1, vidH);
 
       let capW = ORTHO_KF_W;
       let capH = Math.round(ORTHO_KF_W / vidAspect);
-      if (capH > 420) {
-        capH = 420;
+      if (capH > 640) {
+        capH = 640;
         capW = Math.round(capH * vidAspect);
       }
 
@@ -793,15 +894,12 @@
       kfCaptureCtx.drawImage(videoElem, 0, 0, capW, capH);
       const imgData = kfCaptureCtx.getImageData(0, 0, capW, capH);
 
-      // Focal length in pixels matching the captured buffer's horizontal FOV
       const focalPx = (capW * 0.5) / Math.tan((H_FOV_DEG * 0.5 * Math.PI) / 180.0);
-
-      // Store exact camera world position (initial camera starts at Y = 0; ground plane is at state.groundPlaneY)
       const camPos = new THREE.Vector3(state.pose.x, state.pose.y, state.pose.z);
       const rotMat = new THREE.Matrix4().makeRotationFromQuaternion(camQuat);
       const invRotMat = rotMat.clone().invert();
 
-      state.orthoKeyframes.push({
+      const kfObj = {
         camPos,
         invRotMat,
         forwardDir,
@@ -810,10 +908,12 @@
         height: capH,
         focalPx,
         rgba: imgData.data
-      });
+      };
+
+      state.orthoKeyframes.push(kfObj);
+      stampFrameOntoLiveGroundOrtho(kfObj);
 
       if (state.orthoKeyframes.length > MAX_ORTHO_KEYFRAMES) {
-        // Evict least-nadir frame rather than discarding steep overhead shots
         let worstIdx = 0;
         let lowestScore = Infinity;
         for (let i = 0; i < state.orthoKeyframes.length - 1; i++) {
@@ -846,8 +946,11 @@
         }
       }
 
-      // Skip capturing when camera is pointed above horizon (forwardDir.y > 0.15)
+      // Skip capturing when camera is pointed above horizon
       if (forwardDir.y > 0.15) return;
+
+      // Avoid capturing blurred frames during rapid in-place chair rotation
+      if (state.angularVelocityDegPerSec > 45.0) return;
 
       const tiltEuler = new THREE.Euler().setFromQuaternion(camQuat, 'YXZ');
       const movedDist = Math.hypot(
@@ -858,8 +961,7 @@
       const turnedDeg = Math.abs(THREE.MathUtils.radToDeg(tiltEuler.y - state.lastOrthoCapturePose.yaw)) +
                         Math.abs(THREE.MathUtils.radToDeg(tiltEuler.x - state.lastOrthoCapturePose.pitch));
 
-      // Capture automatically every >= 0.14m move, >= 10 deg angle change, or every 1.2s
-      if (state.orthoKeyframes.length > 0 && movedDist < 0.14 && turnedDeg < 10.0 && (now - state.lastOrthoCaptureTime) < 1200) {
+      if (state.orthoKeyframes.length > 0 && movedDist < 0.14 && turnedDeg < 12.0 && (now - state.lastOrthoCaptureTime) < 1200) {
         return;
       }
 
@@ -875,10 +977,6 @@
       }
     }
 
-    /**
-     * Automatically estimates ground plane height Y_ground from the lowest 20th percentile
-     * of triangulated 3D feature points below camera height.
-     */
     function estimateGroundHeightFromPointCloud() {
       const floorCandidates = [];
       for (let mp of state.triangulatedMapPoints) {
@@ -894,15 +992,16 @@
         sliderGroundHeight.value = state.groundPlaneY.toFixed(2);
         labelGroundHeight.textContent = `${state.groundPlaneY.toFixed(2)}m`;
         if (gridHelper3D) gridHelper3D.position.y = state.groundPlaneY;
+        if (groundOrthoMesh3D) groundOrthoMesh3D.position.y = state.groundPlaneY + 0.005;
       }
     }
 
     // ==========================================
-    // 4. OUTDOOR MAP-TO-FRAME PNP SLAM (RGB COLOR-EDGE FEATURES)
+    // 4. VISUAL-INERTIAL PNP SLAM WITH PURE-ROTATION / ZUPT LOCK
     // ==========================================
     function mainLoop() {
       const now = performance.now();
-      const dt = Math.min(0.1, (now - state.lastFrameTime) / 1000);
+      const dt = Math.max(0.005, Math.min(0.1, (now - state.lastFrameTime) / 1000));
       state.lastFrameTime = now;
 
       if (state.isTracking && videoElem.readyState >= 2) {
@@ -1025,6 +1124,27 @@
       return rayCam.applyMatrix4(rotMat).normalize();
     }
 
+    /**
+     * Exact De-Rotated Pixel Flow Residual:
+     * Computes where a pixel (u_prev, v_prev) SHOULD land in the current frame under
+     * pure camera rotation (q_curr^-1 * q_prev) with ZERO translation, and returns the
+     * residual translation vector (du_trans, dv_trans) in pixels.
+     */
+    function computePureRotationExpectedPixel(uPrev, vPrev, prevRotMat, invCurrRotMat) {
+      const rayCamPrev = new THREE.Vector3(
+        (uPrev - CX) / FOCAL_PX,
+        -(vPrev - CY) / FOCAL_PX,
+        -1.0
+      ).normalize();
+      const rayWorld = rayCamPrev.applyMatrix4(prevRotMat);
+      const rayCamCurr = rayWorld.applyMatrix4(invCurrRotMat);
+      if (-rayCamCurr.z <= 0.1) return null;
+
+      const uRot = CX + FOCAL_PX * (rayCamCurr.x / -rayCamCurr.z);
+      const vRot = CY - FOCAL_PX * (rayCamCurr.y / -rayCamCurr.z);
+      return { uRot, vRot };
+    }
+
     function triangulateStereoRays(orig0, ray0, orig1, ray1) {
       const w0 = new THREE.Vector3().subVectors(orig0, orig1);
       const b = ray0.dot(ray1);
@@ -1032,12 +1152,12 @@
       const e = ray1.dot(w0);
 
       const denom = 1.0 - b * b;
-      if (denom < 0.0019) return null;
+      if (denom < 0.0025) return null;
 
       const s = (b * e - d) / denom;
       const t = (e - b * d) / denom;
 
-      if (s < 0.4 || s > OUTDOOR_MAX_DEPTH || t < 0.4 || t > OUTDOOR_MAX_DEPTH) return null;
+      if (s < 0.45 || s > OUTDOOR_MAX_DEPTH || t < 0.45 || t > OUTDOOR_MAX_DEPTH) return null;
 
       const p0 = new THREE.Vector3().copy(orig0).addScaledVector(ray0, s);
       const p1 = new THREE.Vector3().copy(orig1).addScaledVector(ray1, t);
@@ -1137,7 +1257,7 @@
         );
 
         const stepNorm = Math.hypot(dx, dy, dz);
-        const maxStep = 0.45;
+        const maxStep = 0.40;
         const scale = stepNorm > maxStep ? (maxStep / stepNorm) : 1.0;
 
         camPos.x += dx * scale;
@@ -1172,16 +1292,39 @@
         curGray[p] = (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) | 0;
       }
 
+      // Compute Gyroscope Angular Velocity (deg/s) for Pure-Rotation ZUPT Constraint
+      if (state.prevEulerForRate) {
+        let dYaw = state.pose.yaw - state.prevEulerForRate.yaw;
+        if (dYaw > 180) dYaw -= 360;
+        if (dYaw < -180) dYaw += 360;
+        const dPitch = state.pose.pitch - state.prevEulerForRate.pitch;
+        const dRoll = state.pose.roll - state.prevEulerForRate.roll;
+        const frameRotDeg = Math.hypot(dYaw, dPitch, dRoll);
+        const instRate = frameRotDeg / dt;
+        state.angularVelocityDegPerSec = state.angularVelocityDegPerSec * 0.65 + instRate * 0.35;
+      }
+      const prevRotMatForFlow = state.prevEulerForRate ? getCameraRotationMatrix(state.prevEulerForRate) : getCameraRotationMatrix(state.pose);
+      state.prevEulerForRate = { yaw: state.pose.yaw, pitch: state.pose.pitch, roll: state.pose.roll };
+
       const rotMat = getCameraRotationMatrix(state.pose);
       const invRotMat = rotMat.clone().invert();
       const currentCamOrigin = new THREE.Vector3(state.pose.x, state.pose.y, state.pose.z);
 
+      // 1. Track Existing 2D-3D Anchors via Patch Correlation + De-Rotated Flow Residual Analysis
       const survivingAnchors = [];
+      const derotatedResidualMags = [];
+      const derotatedVecs = [];
+
       if (prevGrayFrame) {
         for (let anchor of state.activeAnchors) {
           const pred = projectWorldToPixel(anchor.worldPos, currentCamOrigin, invRotMat);
-          const searchCenterU = pred ? Math.round(0.6 * anchor.u + 0.4 * pred.u) : Math.round(anchor.u);
-          const searchCenterV = pred ? Math.round(0.6 * anchor.v + 0.4 * pred.v) : Math.round(anchor.v);
+          const rotPred = computePureRotationExpectedPixel(anchor.u, anchor.v, prevRotMatForFlow, invRotMat);
+
+          // Use pure-rotation predicted pixel as search center so fast chair turns stay locked on the feature
+          const basePredU = rotPred ? rotPred.uRot : (pred ? pred.u : anchor.u);
+          const basePredV = rotPred ? rotPred.vRot : (pred ? pred.v : anchor.v);
+          const searchCenterU = Math.round(basePredU);
+          const searchCenterV = Math.round(basePredV);
 
           if (searchCenterU < 8 || searchCenterU >= PROC_WIDTH - 8 || searchCenterV < 8 || searchCenterV >= PROC_HEIGHT - 8) {
             continue;
@@ -1220,6 +1363,14 @@
           }
 
           if (bestSAD / 25.0 < 22.0) {
+            // Measure residual optical flow AFTER subtracting exact camera rotation
+            if (rotPred) {
+              const resDu = bestU - rotPred.uRot;
+              const resDv = bestV - rotPred.vRot;
+              derotatedResidualMags.push(Math.hypot(resDu, resDv));
+              derotatedVecs.push({ u: bestU, v: bestV, du: resDu, dv: resDv });
+            }
+
             anchor.u = bestU;
             anchor.v = bestV;
             anchor.age++;
@@ -1239,16 +1390,78 @@
 
       state.activeAnchors = survivingAnchors;
 
+      // 2. Pure-Rotation / Zero-Velocity Update (ZUPT) Discriminator:
+      // Distinguish genuine walking translation from sitting in a chair and rotating left/right.
+      let medianResidualPx = 0;
+      if (derotatedResidualMags.length >= 4) {
+        const sorted = derotatedResidualMags.slice().sort((a, b) => a - b);
+        medianResidualPx = sorted[Math.floor(sorted.length * 0.5)];
+      }
+
+      // Compute radial divergence vs uniform translation flow consistency:
+      // During pure in-place rotation, patch lag creates small erratic/radial residuals correlated with angular velocity.
+      const angularRate = state.angularVelocityDegPerSec;
+      const rotationNoiseFloorPx = 0.85 + Math.min(4.5, angularRate * 0.045);
+
+      // Pure rotation / stationary condition: either high angular rate without strong parallax, or sub-threshold residual flow
+      const isRotatingInPlace = (angularRate > 12.0 && medianResidualPx < rotationNoiseFloorPx * 1.45) ||
+                                (medianResidualPx < rotationNoiseFloorPx);
+
+      if (isRotatingInPlace) {
+        state.zuptTranslationConfidence = Math.max(0.0, state.zuptTranslationConfidence - dt * 5.0);
+      } else {
+        state.zuptTranslationConfidence = Math.min(1.0, state.zuptTranslationConfidence + dt * 3.5);
+      }
+      state.isPureRotationLocked = state.zuptTranslationConfidence < 0.35;
+
+      // Update ZUPT HUD pill
+      if (zuptLockLabel && zuptLockPill) {
+        if (state.isPureRotationLocked) {
+          zuptLockLabel.textContent = angularRate > 8.0
+            ? `回転中: 位置ロック (${angularRate.toFixed(0)}°/s)`
+            : `静止・位置ロック中`;
+          zuptLockPill.className = "px-3 py-1 rounded-full text-[10px] font-mono bg-indigo-950/85 backdrop-blur-md border border-indigo-400/50 text-indigo-200 w-max flex items-center gap-1.5 shadow-lg";
+        } else {
+          zuptLockLabel.textContent = `並進移動検出中 (視差 ${medianResidualPx.toFixed(1)}px)`;
+          zuptLockPill.className = "px-3 py-1 rounded-full text-[10px] font-mono bg-emerald-950/85 backdrop-blur-md border border-emerald-400/50 text-emerald-200 w-max flex items-center gap-1.5 shadow-lg";
+        }
+      }
+
+      // 3. Solve Camera Translation via Map-to-Frame PnP Gauss-Newton (Gated by ZUPT Translation Confidence)
       if (state.activeAnchors.length >= 5) {
         const pnpResult = solvePnPTranslationGaussNewton(state.activeAnchors, currentCamOrigin, rotMat, invRotMat);
         if (pnpResult && pnpResult.rmse < 24.0) {
-          const jumpDist = pnpResult.camPos.distanceTo(currentCamOrigin);
-          if (jumpDist < 0.85) {
-            state.pose.x = state.pose.x * 0.25 + pnpResult.camPos.x * 0.75;
-            state.pose.y = state.pose.y * 0.25 + pnpResult.camPos.y * 0.75;
-            state.pose.z = state.pose.z * 0.25 + pnpResult.camPos.z * 0.75;
+          if (state.isPureRotationLocked) {
+            // Keep position locked during in-place chair rotation or stationary standing,
+            // and re-anchor non-triangulated local features to the current rotation so they don't pull Z backward.
+            for (let a of state.activeAnchors) {
+              if (!a.isTriangulated) {
+                const updatedRay = pixelToWorldRay(a.u, a.v, rotMat);
+                const curDist = a.worldPos.distanceTo(currentCamOrigin);
+                a.worldPos.copy(currentCamOrigin).addScaledVector(updatedRay, Math.max(1.2, curDist));
+                a.birthOrigin.copy(currentCamOrigin);
+                a.birthRay.copy(updatedRay);
+              }
+            }
             state.reprojectionRMSE = pnpResult.rmse;
-            setStatus(`現在地更新中 (${state.triangulatedMapPoints.length}点)`, 'bg-emerald-500');
+            setStatus(angularRate > 8.0 ? '旋回中 (現在地ロック)' : '現在地ロック中', 'bg-indigo-400');
+          } else {
+            const rawDx = pnpResult.camPos.x - currentCamOrigin.x;
+            const rawDy = pnpResult.camPos.y - currentCamOrigin.y;
+            const rawDz = pnpResult.camPos.z - currentCamOrigin.z;
+            const jumpDist = Math.hypot(rawDx, rawDy, rawDz);
+
+            if (jumpDist < 0.75) {
+              // Attenuate Z-axis creep during simultaneous turning & walking
+              const turnAttenuation = angularRate > 20.0 ? 0.25 : 1.0;
+              const blend = 0.72 * state.zuptTranslationConfidence * turnAttenuation;
+
+              state.pose.x += rawDx * blend;
+              state.pose.y += rawDy * blend * 0.75;
+              state.pose.z += rawDz * blend;
+              state.reprojectionRMSE = pnpResult.rmse;
+              setStatus(`移動追跡中 (${state.triangulatedMapPoints.length}点)`, 'bg-emerald-500');
+            }
           }
         } else {
           setStatus('色エッジ特徴を再探索中...', 'bg-amber-500');
@@ -1259,30 +1472,35 @@
 
       const updatedCamOrigin = new THREE.Vector3(state.pose.x, state.pose.y, state.pose.z);
 
-      for (let anchor of state.activeAnchors) {
-        const baseline = anchor.birthOrigin.distanceTo(updatedCamOrigin);
-        if (!anchor.isTriangulated && baseline >= 0.15 && anchor.age >= 4) {
-          const curRay = pixelToWorldRay(anchor.u, anchor.v, rotMat);
-          const parallaxAngle = anchor.birthRay.angleTo(curRay);
+      // 4. Refine Anchor Depths via Multi-View Stereo Triangulation
+      // Strictly disabled during pure/rapid rotation so turning in a chair never creates false 3D landmarks
+      if (!state.isPureRotationLocked && angularRate < 22.0) {
+        for (let anchor of state.activeAnchors) {
+          const baseline = anchor.birthOrigin.distanceTo(updatedCamOrigin);
+          if (!anchor.isTriangulated && baseline >= 0.18 && anchor.age >= 5) {
+            const curRay = pixelToWorldRay(anchor.u, anchor.v, rotMat);
+            const parallaxAngle = anchor.birthRay.angleTo(curRay);
 
-          if (parallaxAngle >= (2.5 * Math.PI) / 180.0) {
-            const triPt = triangulateStereoRays(anchor.birthOrigin, anchor.birthRay, updatedCamOrigin, curRay);
-            if (triPt) {
-              anchor.worldPos.copy(triPt);
-              anchor.isTriangulated = true;
+            if (parallaxAngle >= (3.0 * Math.PI) / 180.0) {
+              const triPt = triangulateStereoRays(anchor.birthOrigin, anchor.birthRay, updatedCamOrigin, curRay);
+              if (triPt) {
+                anchor.worldPos.copy(triPt);
+                anchor.isTriangulated = true;
 
-              const isDup = state.triangulatedMapPoints.some(p => p.position.distanceTo(triPt) < 0.12);
-              if (!isDup && state.triangulatedMapPoints.length < MAX_MAP_POINTS) {
-                state.triangulatedMapPoints.push({
-                  position: triPt.clone(),
-                  color: { ...anchor.color }
-                });
+                const isDup = state.triangulatedMapPoints.some(p => p.position.distanceTo(triPt) < 0.12);
+                if (!isDup && state.triangulatedMapPoints.length < MAX_MAP_POINTS) {
+                  state.triangulatedMapPoints.push({
+                    position: triPt.clone(),
+                    color: { ...anchor.color }
+                  });
+                }
               }
             }
           }
         }
       }
 
+      // 5. Keyframe Feature Replenishment
       const movedFromKF = Math.hypot(
         state.pose.x - state.lastKeyframePose.x,
         state.pose.y - state.lastKeyframePose.y,
@@ -1349,31 +1567,34 @@
         }
       }
 
-      const stepDist = Math.hypot(
-        state.pose.x - state.lastPose.x,
-        state.pose.y - state.lastPose.y,
-        state.pose.z - state.lastPose.z
-      );
-      if (stepDist > 0.003 && stepDist < 1.0) {
-        state.totalDistance += stepDist;
+      // 6. Update Total Distance & Trajectory Only When Not Rotation-Locked
+      if (!state.isPureRotationLocked) {
+        const stepDist = Math.hypot(
+          state.pose.x - state.lastPose.x,
+          state.pose.y - state.lastPose.y,
+          state.pose.z - state.lastPose.z
+        );
+        if (stepDist > 0.005 && stepDist < 1.0) {
+          state.totalDistance += stepDist;
+        }
+
+        if (
+          state.trajectory3D.length === 0 ||
+          Math.hypot(
+            state.pose.x - state.trajectory3D[state.trajectory3D.length - 1].x,
+            state.pose.y - state.trajectory3D[state.trajectory3D.length - 1].y,
+            state.pose.z - state.trajectory3D[state.trajectory3D.length - 1].z
+          ) > 0.05
+        ) {
+          state.trajectory3D.push({
+            x: state.pose.x,
+            y: state.pose.y,
+            z: state.pose.z,
+            timestamp: performance.now()
+          });
+        }
       }
       state.lastPose = { x: state.pose.x, y: state.pose.y, z: state.pose.z };
-
-      if (
-        state.trajectory3D.length === 0 ||
-        Math.hypot(
-          state.pose.x - state.trajectory3D[state.trajectory3D.length - 1].x,
-          state.pose.y - state.trajectory3D[state.trajectory3D.length - 1].y,
-          state.pose.z - state.trajectory3D[state.trajectory3D.length - 1].z
-        ) > 0.05
-      ) {
-        state.trajectory3D.push({
-          x: state.pose.x,
-          y: state.pose.y,
-          z: state.pose.z,
-          timestamp: performance.now()
-        });
-      }
 
       // Update Telemetry UI
       posXElem.innerHTML = `${state.pose.x.toFixed(2)}<span class="text-[9px] font-normal text-slate-400 ml-0.5">m</span>`;
@@ -1464,8 +1685,21 @@
       dirLight.position.set(10, 25, 15);
       scene.add(dirLight);
 
+      // Live Orthomosaic Ground Plane in 3D Map
+      liveOrthoTexture = new THREE.CanvasTexture(liveOrthoCanvas);
+      const groundPlaneGeo = new THREE.PlaneGeometry(LIVE_ORTHO_SPAN_M, LIVE_ORTHO_SPAN_M);
+      groundPlaneGeo.rotateX(-Math.PI / 2);
+      const groundPlaneMat = new THREE.MeshBasicMaterial({
+        map: liveOrthoTexture,
+        transparent: true,
+        opacity: 0.92
+      });
+      groundOrthoMesh3D = new THREE.Mesh(groundPlaneGeo, groundPlaneMat);
+      groundOrthoMesh3D.position.y = state.groundPlaneY + 0.005;
+      scene.add(groundOrthoMesh3D);
+
       gridHelper3D = new THREE.GridHelper(100, 20, 0x38bdf8, 0x1e293b);
-      gridHelper3D.position.y = state.groundPlaneY;
+      gridHelper3D.position.y = state.groundPlaneY + 0.01;
       scene.add(gridHelper3D);
 
       trajectoryMeshGroup = new THREE.Group();
@@ -1665,23 +1899,15 @@
       });
     }
 
-    /**
-     * Exact Inverse Ray-to-Ground-Plane Orthophoto Mosaic:
-     * For every output ground pixel (Xw, state.groundPlaneY, Zw), casts into every stored
-     * keyframe camera via Pc = q_k^-1 * (Pw - C_k), rejects oblique grazing rays (cosNadir < 0.22),
-     * and blends bilinear RGB samples weighted by (cosNadir)^4 * edgeFeather / distance^2.
-     */
     function reconstructTopDownOrthomosaic() {
       const W = exportMapCanvas.width;   // 1200
       const H = exportMapCanvas.height;  // 1200
       const ctx = exportMapCtx;
       const groundY = state.groundPlaneY;
 
-      // 1. Dark Map Paper Base
       ctx.fillStyle = '#070d19';
       ctx.fillRect(0, 0, W, H);
 
-      // 2. Compute World Bounding Box (X, Z) from trajectory, keypoints & keyframe ground footprints
       let minX = Math.min(-1.8, state.pose.x - 1.8);
       let maxX = Math.max(1.8, state.pose.x + 1.8);
       let minZ = Math.min(-1.8, state.pose.z - 1.8);
@@ -1729,12 +1955,11 @@
       const worldToMapX = (wx) => (W * 0.5) + (wx - centerX) * pxPerMeter;
       const worldToMapY = (wz) => (H * 0.5) + (wz - centerZ) * pxPerMeter;
 
-      // 3. Inverse Ray-to-Ground-Plane Nadir-Weighted Orthomosaic Synthesis
       const kfs = state.orthoKeyframes;
       let validGroundPixels = 0;
 
       if (chkExportPhoto.checked && kfs.length > 0) {
-        const ORTHO_GRID = 600; // 600x600 high-resolution ground reconstruction grid
+        const ORTHO_GRID = 600;
         const orthoImg = ctx.createImageData(ORTHO_GRID, ORTHO_GRID);
         const out = orthoImg.data;
         const relVec = new THREE.Vector3();
@@ -1752,22 +1977,19 @@
             for (let k = 0; k < kfs.length; k++) {
               const kf = kfs[k];
               const dx = wx - kf.camPos.x;
-              const dy = groundY - kf.camPos.y; // True height delta from camera to ground plane
+              const dy = groundY - kf.camPos.y;
               const dz = wz - kf.camPos.z;
 
-              // Ground point must be below the camera
               if (dy >= -0.15) continue;
 
               const distSq = dx * dx + dy * dy + dz * dz;
-              if (distSq > 49.0) continue; // Max 7m ground radius per frame
+              if (distSq > 49.0) continue;
 
               const dist = Math.sqrt(distSq);
-              const rayDownCos = -dy / dist; // cos(off-nadir angle): 1.0 = straight down, 0.0 = horizon
+              const rayDownCos = -dy / dist;
 
-              // Reject shallow grazing rays (< 0.22, i.e., >77 deg off-nadir) so walls/sky never smear
               if (rayDownCos < 0.22) continue;
 
-              // Transform ground point Pw into keyframe camera local coordinates
               relVec.set(dx, dy, dz).applyMatrix4(kf.invRotMat);
               const depth = -relVec.z;
               if (depth < 0.20 || depth > 7.5) continue;
@@ -1779,18 +2001,15 @@
 
               if (u < 2 || u >= kf.width - 2 || v < 2 || v >= kf.height - 2) continue;
 
-              // Smooth edge feathering near image borders to eliminate seam lines
               const normU = Math.abs(u - halfW) / halfW;
               const normV = Math.abs(v - halfH) / halfH;
               const borderDist = Math.min(1.0 - normU, 1.0 - normV);
               if (borderDist <= 0.02) continue;
               const edgeFeather = Math.min(1.0, borderDist * 5.0);
 
-              // Strong Nadir (top-down vertical) priority: (cosNadir)^4 * edgeFeather / dist^2
               const nadirWeight = rayDownCos * rayDownCos * rayDownCos * rayDownCos;
               const weight = (nadirWeight * kf.nadirCos * edgeFeather) / (distSq + 0.05);
 
-              // Bilinear RGB texture sample
               const u0 = u | 0;
               const v0 = v | 0;
               const fu = u - u0;
@@ -1843,7 +2062,6 @@
         ctx.restore();
       }
 
-      // 4. Metric Coordinate Grid Overlay
       const niceSteps = [0.5, 1, 2, 5, 10, 20, 50];
       let gridStepMeters = niceSteps[0];
       for (let s of niceSteps) {
@@ -1871,7 +2089,6 @@
         }
       }
 
-      // Origin Axes
       ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
       ctx.lineWidth = 2.5;
       if (originMapX >= mapLeft && originMapX <= mapRight) {
@@ -1881,7 +2098,6 @@
         ctx.beginPath(); ctx.moveTo(mapLeft, originMapY); ctx.lineTo(mapRight, originMapY); ctx.stroke();
       }
 
-      // 5. Plot Scanned 3D RGB Color-Edge Point Cloud Landmarks
       if (chkExportPoints.checked && state.triangulatedMapPoints.length > 0) {
         const ptRadius = Math.max(3, Math.min(7.5, pxPerMeter * 0.065));
         for (let mp of state.triangulatedMapPoints) {
@@ -1899,7 +2115,6 @@
         }
       }
 
-      // 6. Draw Trajectory Route Path
       if (chkExportTraj.checked && state.trajectory3D.length > 1) {
         ctx.save();
         ctx.lineCap = 'round';
@@ -1920,7 +2135,6 @@
         ctx.restore();
       }
 
-      // 7. Start Pin (0, 0)
       ctx.fillStyle = '#0284c7';
       ctx.beginPath();
       ctx.arc(originMapX, originMapY, 16, 0, Math.PI * 2);
@@ -1933,7 +2147,6 @@
       ctx.font = 'bold 24px sans-serif';
       ctx.fillText('START', originMapX + 22, originMapY + 8);
 
-      // 8. Current Location Pin & Heading Cone
       const curMapX = worldToMapX(state.pose.x);
       const curMapY = worldToMapY(state.pose.z);
 
@@ -1965,7 +2178,6 @@
       ctx.font = 'bold 24px sans-serif';
       ctx.fillText('NOW', curMapX + 24, curMapY + 8);
 
-      // 9. Top Banner Header & Compass Rose
       ctx.fillStyle = 'rgba(15, 23, 42, 0.96)';
       ctx.fillRect(0, 0, W, 98);
       ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
@@ -1981,7 +2193,6 @@
       ctx.font = '22px monospace';
       ctx.fillText(`${dateStr}  |  ${APP_BUILD_VERSION}  |  コマ:${kfs.length}枚`, 44, 82);
 
-      // Compass Badge
       ctx.save();
       ctx.translate(W - 68, 49);
       ctx.strokeStyle = '#38bdf8';
@@ -1995,7 +2206,6 @@
       ctx.fillText('FWD', 0, 20);
       ctx.restore();
 
-      // 10. Bottom Footer Metadata & Dynamic Metric Scale Bar
       ctx.fillStyle = 'rgba(15, 23, 42, 0.96)';
       ctx.fillRect(0, H - 98, W, 98);
       ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
@@ -2017,7 +2227,6 @@
         H - 22
       );
 
-      // Scale Bar
       const barRight = W - 48;
       const barLeft = barRight - gridStepPx;
       const barY = H - 36;
@@ -2064,6 +2273,10 @@
       state.sensor.initAlpha = null;
       state.yawCalibrationQuat = null;
       state.avatarQuaternion.identity();
+      state.prevEulerForRate = null;
+      state.angularVelocityDegPerSec = 0;
+      state.isPureRotationLocked = true;
+      state.zuptTranslationConfidence = 0;
       state.totalDistance = 0;
       state.reprojectionRMSE = 0;
       state.keyframeCount = 0;
@@ -2074,6 +2287,8 @@
       state.orthoKeyframes = [];
       state.lastOrthoCapturePose = { x: 999, y: 999, z: 999, yaw: 999, pitch: 999 };
       prevGrayFrame = null;
+
+      clearLiveOrthoTexture();
 
       while (trajectoryMeshGroup.children.length > 0) {
         const obj = trajectoryMeshGroup.children.pop();

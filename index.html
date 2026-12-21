@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>GPS-less Visual-Inertial + LiDAR Hybrid SLAM (v2026.12.01-1114)</title>
+  <title>GPS-less Visual-Inertial + LiDAR Hybrid SLAM (v2026.12.21-1258)</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Three.js for 3D Spatial Rendering -->
@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 
   <style>
+    #btn-toggle-lidar, #lidar-status-pill { display: none !important; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       touch-action: manipulation;
@@ -65,6 +66,11 @@
       50% { transform: scale(1.1); opacity: 1; }
       100% { transform: scale(0.95); opacity: 0.75; }
     }
+    .status-pulse { animation: pulse-ring 2s infinite; }
+  </style>
+</head>
+<body class="relative w-screen h-screen overflow-hidden flex flex-col" style="height:100dvh">
+
   <!-- TOP HEADER: STATUS, PERSISTENT BUILD VERSION, LIDAR TOGGLE & 3-MODE SEGMENTED SWITCHER -->
   <header class="absolute top-0 left-0 right-0 z-40 pt-10 pb-2.5 px-3.5 glass-panel border-b-0 rounded-b-3xl flex flex-col space-y-2 shadow-2xl">
     <div class="flex items-center justify-between gap-1.5">
@@ -72,7 +78,7 @@
         <div id="status-indicator" class="w-2.5 h-2.5 rounded-full bg-amber-500 status-pulse shrink-0"></div>
         <span class="text-[11px] font-bold tracking-wider uppercase text-sky-400 truncate">Hybrid SLAM</span>
         <span id="app-build-ver" class="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-cyan-950 text-cyan-300 border border-cyan-400/50 shrink-0">
-          v2026.12.01-1114
+          v2026.12.21-1258
         </span>
       </div>
       <div class="flex items-center space-x-1.5 shrink-0">
@@ -316,17 +322,17 @@
      * - Metric LiDAR depth anchor initialization (0.3m - 5.5m effective range, 1.45x PnP weight, auto floor Y)
      * - Pure-Rotation / Zero-Velocity Update (ZUPT) constraint eliminating backward (+Z) drift
      * - Three-Mode Navigation ('camera', '3d', '2d') & 1200x1200 Top-Down Nadir Orthomosaic Export
-     * Version: v2026.12.01-1114
+     * Version: v2026.12.21-1258
      */
-    const APP_BUILD_VERSION = "v2026.12.01-1114";
+    const APP_BUILD_VERSION = "v2026.12.21-1258";
 
     // Pinhole Camera Intrinsics (iPhone Rear Wide ~68 deg horizontal FOV)
-    const PROC_WIDTH = 240;
-    const PROC_HEIGHT = 180;
+    let PROC_WIDTH = 320;
+    let PROC_HEIGHT = 240;
     const H_FOV_DEG = 68.0;
-    const FOCAL_PX = (PROC_WIDTH * 0.5) / Math.tan((H_FOV_DEG * 0.5 * Math.PI) / 180.0);
-    const CX = PROC_WIDTH * 0.5;
-    const CY = PROC_HEIGHT * 0.5;
+    let FOCAL_PX = (PROC_WIDTH * 0.5) / Math.tan((H_FOV_DEG * 0.5 * Math.PI) / 180.0);
+    let CX = PROC_WIDTH * 0.5;
+    let CY = PROC_HEIGHT * 0.5;
 
     // Outdoor & LiDAR Spatial Range Constants
     const OUTDOOR_MAX_DEPTH = 35.0;
@@ -363,7 +369,7 @@
 
       // LiDAR / Depth Sensor State
       lidar: {
-        enabled: true,
+        enabled: false,
         hardwareDetected: false,
         webxrSupported: false,
         webxrSessionActive: false,
@@ -541,7 +547,7 @@
 
       state.lidar.webxrSupported = webxrDepthSupported;
       state.lidar.hardwareDetected = webxrDepthSupported || isProLikeHardware;
-      state.lidar.enabled = true;
+      state.lidar.enabled = false;
     }
 
     /**
@@ -740,6 +746,7 @@
       btnDownloadMapPng.addEventListener('click', download2DMapPNG);
 
       window.addEventListener('deviceorientation', handleOrientation, true);
+      window.addEventListener('devicemotion', handleMotion);
       document.body.addEventListener('touchstart', ensureVideoPlaying, { passive: true });
 
       // 3D Map Viewport Touch Orbit & Pinch Zoom
@@ -783,16 +790,10 @@
     }
 
     async function requestSensorPermissions() {
-      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-        try {
-          const res = await DeviceOrientationEvent.requestPermission();
-          if (res === 'granted') state.hasSensorPermission = true;
-        } catch (err) {
-          console.warn("Gyro permission skipped:", err);
-        }
-      } else {
-        state.hasSensorPermission = true;
-      }
+      const ask = (E) => (typeof E !== 'undefined' && typeof E.requestPermission === 'function')
+        ? E.requestPermission().catch(() => 'denied') : Promise.resolve('granted');
+      const [orientation] = await Promise.all([ask(window.DeviceOrientationEvent), ask(window.DeviceMotionEvent)]);
+      if (orientation === 'granted') state.hasSensorPermission = true;
     }
 
     /**
@@ -839,7 +840,7 @@
       // 2. Compute true 3D Quaternion for the 3D Map Device Avatar & Orthophoto Camera Pose
       const rawQuat = computeDeviceQuaternion(e.alpha, e.beta, e.gamma);
       if (state.yawCalibrationQuat === null) {
-        const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(rawQuat);
+        const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(rawQuat).add(new THREE.Vector3(0, 1, 0).applyQuaternion(rawQuat));
         const initHeading = Math.atan2(-fwd.x, -fwd.z);
         state.yawCalibrationQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -initHeading);
       }
@@ -1011,7 +1012,7 @@
       kfCaptureCtx.drawImage(videoElem, 0, 0, capW, capH);
       const imgData = kfCaptureCtx.getImageData(0, 0, capW, capH);
 
-      const focalPx = (capW * 0.5) / Math.tan((H_FOV_DEG * 0.5 * Math.PI) / 180.0);
+      const focalPx = (Math.max(capW, capH) * 0.5) / Math.tan((H_FOV_DEG * 0.5 * Math.PI) / 180.0);
       const camPos = new THREE.Vector3(state.pose.x, state.pose.y, state.pose.z);
       const rotMat = new THREE.Matrix4().makeRotationFromQuaternion(camQuat);
       const invRotMat = rotMat.clone().invert();
@@ -1116,15 +1117,31 @@
     // ==========================================
     // 4. VISUAL-INERTIAL PNP SLAM WITH PURE-ROTATION / ZUPT LOCK
     // ==========================================
+    function updateProcSize() {
+      const vw = videoElem.videoWidth, vh = videoElem.videoHeight, k = 320 / Math.max(vw, vh);
+      const w = Math.round(vw * k), h = Math.round(vh * k);
+      if (w === PROC_WIDTH && h === PROC_HEIGHT) return;
+      PROC_WIDTH = procCanvas.width = w;
+      PROC_HEIGHT = procCanvas.height = h;
+      FOCAL_PX = 160 / Math.tan((H_FOV_DEG * 0.5 * Math.PI) / 180.0);
+      CX = w * 0.5;
+      CY = h * 0.5;
+      state.activeAnchors = [];
+      vo.prevPyr = null;
+    }
+
     function mainLoop() {
       const now = performance.now();
       const dt = Math.max(0.005, Math.min(0.1, (now - state.lastFrameTime) / 1000));
       state.lastFrameTime = now;
 
-      if (state.isTracking && videoElem.readyState >= 2) {
+      // 同じ映像フレームを二度処理しない
+      if (state.isTracking && videoElem.readyState >= 2 && videoElem.videoWidth && videoElem.currentTime !== vo.lastVideoTime) {
+        const frameDt = vo.lastVideoTime < 0 ? dt : Math.max(0.01, Math.min(0.2, videoElem.currentTime - vo.lastVideoTime));
+        vo.lastVideoTime = videoElem.currentTime;
+        updateProcSize();
         procCtx.drawImage(videoElem, 0, 0, PROC_WIDTH, PROC_HEIGHT);
-        const frameData = procCtx.getImageData(0, 0, PROC_WIDTH, PROC_HEIGHT);
-        runPnPVisualSLAM(frameData, dt);
+        runVisualInertialOdometry(procCtx.getImageData(0, 0, PROC_WIDTH, PROC_HEIGHT), frameDt);
         maybeCaptureOrthoKeyframe(now);
       }
 
@@ -1138,10 +1155,10 @@
     /**
      * Multi-Channel RGB Color-Edge Shi-Tomasi Corner Detector with Grid-NMS
      */
-    function extractColorEdgeCorners(data, maxCorners = 54) {
+    function extractColorEdgeCorners(data, maxCorners = 70) {
       const corners = [];
-      const rows = 5;
-      const cols = 6;
+      const rows = PROC_HEIGHT > PROC_WIDTH ? 10 : 7;
+      const cols = PROC_HEIGHT > PROC_WIDTH ? 7 : 10;
       const cellW = Math.floor(PROC_WIDTH / cols);
       const cellH = Math.floor(PROC_HEIGHT / rows);
 
@@ -1212,627 +1229,271 @@
       return corners.sort((a, b) => b.score - a.score).slice(0, maxCorners);
     }
 
-    function getCameraRotationMatrix(pose) {
-      const euler = new THREE.Euler(
-        THREE.MathUtils.degToRad(pose.pitch),
-        THREE.MathUtils.degToRad(pose.yaw),
-        THREE.MathUtils.degToRad(pose.roll),
-        'YXZ'
-      );
-      return new THREE.Matrix4().makeRotationFromEuler(euler);
+    // ==========================================
+    // 4. 床面基準ビジュアルオドメトリ + 歩行推定(PDR)
+    // ==========================================
+    const STRIDE_M = 0.65;
+    const vo = {};
+    function resetVO() {
+      Object.assign(vo, { prevPyr: null, prevQuat: null, lastVideoTime: -1, visualSinceStep: 0, lastTraj: null });
     }
+    resetVO();
+    const imu = { g: 9.8, dyn: 0, energy: 1, armed: true, lastPeak: 0, pending: 0, steps: 0, hasData: false };
 
-    function projectWorldToPixel(worldPt, camPos, invRotMat) {
-      const rel = new THREE.Vector3().subVectors(worldPt, camPos).applyMatrix4(invRotMat);
-      const depth = -rel.z;
-      if (depth < 0.2) return null;
+    function handleMotion(e) {
+      const a = e.accelerationIncludingGravity;
+      if (!a || a.x === null) return;
+      const mag = Math.hypot(a.x, a.y, a.z);
+      if (!imu.hasData) { imu.g = mag; imu.hasData = true; }
+      imu.g += (mag - imu.g) * 0.02;
+      imu.dyn += (mag - imu.g - imu.dyn) * 0.25;
+      imu.energy += (Math.abs(mag - imu.g) - imu.energy) * 0.05;
 
-      const u = CX + FOCAL_PX * (rel.x / depth);
-      const v = CY - FOCAL_PX * (rel.y / depth);
-      return { u, v, depth };
-    }
-
-    function pixelToWorldRay(u, v, rotMat) {
-      const rayCam = new THREE.Vector3(
-        (u - CX) / FOCAL_PX,
-        -(v - CY) / FOCAL_PX,
-        -1.0
-      ).normalize();
-      return rayCam.applyMatrix4(rotMat).normalize();
-    }
-
-    /**
-     * Exact De-Rotated Pixel Flow Residual:
-     * Computes where a pixel (u_prev, v_prev) SHOULD land in the current frame under
-     * pure camera rotation (q_curr^-1 * q_prev) with ZERO translation, and returns the
-     * residual translation vector (du_trans, dv_trans) in pixels.
-     */
-    function computePureRotationExpectedPixel(uPrev, vPrev, prevRotMat, invCurrRotMat) {
-      const rayCamPrev = new THREE.Vector3(
-        (uPrev - CX) / FOCAL_PX,
-        -(vPrev - CY) / FOCAL_PX,
-        -1.0
-      ).normalize();
-      const rayWorld = rayCamPrev.applyMatrix4(prevRotMat);
-      const rayCamCurr = rayWorld.applyMatrix4(invCurrRotMat);
-      if (-rayCamCurr.z <= 0.1) return null;
-
-      const uRot = CX + FOCAL_PX * (rayCamCurr.x / -rayCamCurr.z);
-      const vRot = CY - FOCAL_PX * (rayCamCurr.y / -rayCamCurr.z);
-      return { uRot, vRot };
-    }
-
-    function triangulateStereoRays(orig0, ray0, orig1, ray1) {
-      const w0 = new THREE.Vector3().subVectors(orig0, orig1);
-      const b = ray0.dot(ray1);
-      const d = ray0.dot(w0);
-      const e = ray1.dot(w0);
-
-      const denom = 1.0 - b * b;
-      if (denom < 0.0025) return null;
-
-      const s = (b * e - d) / denom;
-      const t = (e - b * d) / denom;
-
-      if (s < 0.45 || s > OUTDOOR_MAX_DEPTH || t < 0.45 || t > OUTDOOR_MAX_DEPTH) return null;
-
-      const p0 = new THREE.Vector3().copy(orig0).addScaledVector(ray0, s);
-      const p1 = new THREE.Vector3().copy(orig1).addScaledVector(ray1, t);
-
-      const maxErr = Math.max(0.08, s * 0.025);
-      if (p0.distanceTo(p1) > maxErr) return null;
-
-      return new THREE.Vector3().addVectors(p0, p1).multiplyScalar(0.5);
-    }
-
-    /**
-     * Metric LiDAR Depth Estimator (0.30m - 5.50m Effective Range)
-     * Queries WebXR depth buffer when active, or computes metric ray-plane / local-surface
-     * depth calibrated against surrounding triangulated landmarks and ground plane Y_ground.
-     */
-    function sampleMetricLiDARDepth(u, v, worldRay, camOrigin) {
-      if (!state.lidar.enabled) return null;
-
-      // 1. Direct WebXR CPU Depth Buffer Readout (if WebXR depth-sensing session is active)
-      if (state.lidar.webxrSessionActive && state.lidar.latestWebXRDepthInfo) {
-        try {
-          const depthInfo = state.lidar.latestWebXRDepthInfo;
-          const normX = Math.max(0, Math.min(0.999, u / PROC_WIDTH));
-          const normY = Math.max(0, Math.min(0.999, v / PROC_HEIGHT));
-          const dMeters = depthInfo.getDepthInMeters(normX, normY);
-          if (dMeters >= LIDAR_MIN_RANGE_M && dMeters <= LIDAR_MAX_RANGE_M) {
-            return { depth: dMeters, source: 'webxr' };
-          }
-        } catch (e) {
-          // Fall through to metric surface model
+      const now = performance.now();
+      if (imu.dyn < 0.2) imu.armed = true;
+      if (imu.armed && imu.dyn > 1.1 && now - imu.lastPeak > 330 && state.angularVelocityDegPerSec < 90) {
+        // 単発の揺れは無視し、2歩連続で歩行と判定する
+        if (now - imu.lastPeak < 1500) {
+          imu.steps += 1 + imu.pending;
+          imu.pending = 0;
+        } else {
+          imu.pending = 1;
         }
+        imu.armed = false;
+        imu.lastPeak = now;
       }
+    }
 
-      // 2. Metric Ground-Plane Intersection (Downward-pointing rays hit floor Y_ground)
-      if (worldRay.y < -0.18) {
-        const dy = state.groundPlaneY - camOrigin.y;
-        if (dy < -0.20) {
-          const tFloor = dy / worldRay.y;
-          if (tFloor >= LIDAR_MIN_RANGE_M && tFloor <= LIDAR_MAX_RANGE_M) {
-            return { depth: tFloor, source: 'floor' };
+    function headingVector() {
+      const q = state.avatarQuaternion;
+      const v = new THREE.Vector3(0, 0, -1).applyQuaternion(q).add(new THREE.Vector3(0, 1, 0).applyQuaternion(q));
+      v.y = 0;
+      return v.normalize();
+    }
+
+    function applySteps() {
+      while (imu.steps > 0) {
+        imu.steps--;
+        // カメラで移動を測れていた分は二重に加算しない
+        if (vo.visualSinceStep < 0.25) {
+          const d = headingVector().multiplyScalar(STRIDE_M - vo.visualSinceStep);
+          state.pose.x += d.x;
+          state.pose.z += d.z;
+          state.activeAnchors.forEach(a => { if (a.worldPos) { a.worldPos.x += d.x; a.worldPos.z += d.z; } });
+        }
+        vo.visualSinceStep = 0;
+      }
+    }
+
+    // ---- ピラミッド型 Lucas-Kanade 追跡 ----
+    function buildPyramid(gray, w, h) {
+      const pyr = [{ d: gray, w, h }];
+      for (let l = 1; l < 3; l++) {
+        const s = pyr[l - 1], nw = s.w >> 1, nh = s.h >> 1, d = new Float32Array(nw * nh);
+        for (let y = 0; y < nh; y++) {
+          for (let x = 0; x < nw; x++) {
+            const i = 2 * y * s.w + 2 * x;
+            d[y * nw + x] = (s.d[i] + s.d[i + 1] + s.d[i + s.w] + s.d[i + s.w + 1]) * 0.25;
           }
         }
+        pyr.push({ d, w: nw, h: nh });
       }
-
-      // 3. Local Metric Neighborhood Interpolation from Nearby Confirmed 3D Landmarks
-      let weightedDepthSum = 0;
-      let weightTotal = 0;
-      for (let i = state.triangulatedMapPoints.length - 1; i >= Math.max(0, state.triangulatedMapPoints.length - 180); i--) {
-        const mp = state.triangulatedMapPoints[i];
-        const toPt = new THREE.Vector3().subVectors(mp.position, camOrigin);
-        const dist = toPt.length();
-        if (dist < LIDAR_MIN_RANGE_M || dist > LIDAR_MAX_RANGE_M) continue;
-
-        const dir = toPt.divideScalar(dist);
-        const cosAngle = dir.dot(worldRay);
-        // Within ~14 degrees cone of the LiDAR beam
-        if (cosAngle > 0.97) {
-          const w = Math.pow((cosAngle - 0.97) / 0.03, 2);
-          weightedDepthSum += dist * w;
-          weightTotal += w;
-        }
-      }
-
-      if (weightTotal > 0.05) {
-        const estDepth = weightedDepthSum / weightTotal;
-        if (estDepth >= LIDAR_MIN_RANGE_M && estDepth <= LIDAR_MAX_RANGE_M) {
-          return { depth: estDepth, source: 'surface' };
-        }
-      }
-
-      return null;
+      return pyr;
     }
 
-    function solvePnPTranslationGaussNewton(anchors, initialCamPos, rotMat, invRotMat) {
-      if (anchors.length < 4) return null;
-
-      const camPos = initialCamPos.clone();
-      const maxIters = 6;
-      const huberDelta = 12.0;
-
-      for (let iter = 0; iter < maxIters; iter++) {
-        let H00 = 1e-3, H01 = 0, H02 = 0;
-        let H11 = 1e-3, H12 = 0;
-        let H22 = 1e-3;
-        let g0 = 0, g1 = 0, g2 = 0;
-        let inlierCount = 0;
-
-        for (let i = 0; i < anchors.length; i++) {
-          const a = anchors[i];
-          const rel = new THREE.Vector3().subVectors(a.worldPos, camPos).applyMatrix4(invRotMat);
-          const Z = -rel.z;
-          if (Z < 0.3 || Z > OUTDOOR_MAX_DEPTH + 5.0) continue;
-
-          const uPred = CX + FOCAL_PX * (rel.x / Z);
-          const vPred = CY - FOCAL_PX * (rel.y / Z);
-
-          const errU = a.u - uPred;
-          const errV = a.v - vPred;
-          const errNorm = Math.hypot(errU, errV);
-
-          const huberWeight = errNorm <= huberDelta ? 1.0 : (huberDelta / errNorm);
-          // Boost weight by 1.45x for metric LiDAR-locked anchors when LiDAR mode is enabled
-          const lidarBoost = (state.lidar.enabled && a.isLidarMetric) ? 1.45 : 1.0;
-          const weight = huberWeight * lidarBoost;
-
-          const invZ = 1.0 / Z;
-          const invZ2 = invZ * invZ;
-
-          const ju_xc = -FOCAL_PX * invZ;
-          const ju_yc = 0;
-          const ju_zc = -FOCAL_PX * rel.x * invZ2;
-
-          const jv_xc = 0;
-          const jv_yc = FOCAL_PX * invZ;
-          const jv_zc = FOCAL_PX * rel.y * invZ2;
-
-          const e = rotMat.elements;
-          const Ju0 = ju_xc * e[0] + ju_yc * e[4] + ju_zc * e[8];
-          const Ju1 = ju_xc * e[1] + ju_yc * e[5] + ju_zc * e[9];
-          const Ju2 = ju_xc * e[2] + ju_yc * e[6] + ju_zc * e[10];
-
-          const Jv0 = jv_xc * e[0] + jv_yc * e[4] + jv_zc * e[8];
-          const Jv1 = jv_xc * e[1] + jv_yc * e[5] + jv_zc * e[9];
-          const Jv2 = jv_xc * e[2] + jv_yc * e[6] + jv_zc * e[10];
-
-          H00 += weight * (Ju0 * Ju0 + Jv0 * Jv0);
-          H01 += weight * (Ju0 * Ju1 + Jv0 * Jv1);
-          H02 += weight * (Ju0 * Ju2 + Jv0 * Jv2);
-          H11 += weight * (Ju1 * Ju1 + Jv1 * Jv1);
-          H12 += weight * (Ju1 * Ju2 + Jv1 * Jv2);
-          H22 += weight * (Ju2 * Ju2 + Jv2 * Jv2);
-
-          g0 += weight * (Ju0 * errU + Jv0 * errV);
-          g1 += weight * (Ju1 * errU + Jv1 * errV);
-          g2 += weight * (Ju2 * errU + Jv2 * errV);
-          inlierCount++;
-        }
-
-        if (inlierCount < 4) return null;
-
-        const det =
-          H00 * (H11 * H22 - H12 * H12) -
-          H01 * (H01 * H22 - H12 * H02) +
-          H02 * (H01 * H12 - H11 * H02);
-
-        if (Math.abs(det) < 1e-8) break;
-
-        const invDet = 1.0 / det;
-        const dx = invDet * (
-          g0 * (H11 * H22 - H12 * H12) -
-          H01 * (g1 * H22 - H12 * g2) +
-          H02 * (g1 * H12 - H11 * g2)
-        );
-        const dy = invDet * (
-          H00 * (g1 * H22 - H12 * g2) -
-          g0 * (H01 * H22 - H12 * H02) +
-          H02 * (H01 * g2 - g1 * H02)
-        );
-        const dz = invDet * (
-          H00 * (H11 * g2 - g1 * H12) -
-          H01 * (H01 * g2 - g1 * H02) +
-          g0 * (H01 * H12 - H11 * H02)
-        );
-
-        const stepNorm = Math.hypot(dx, dy, dz);
-        const maxStep = 0.40;
-        const scale = stepNorm > maxStep ? (maxStep / stepNorm) : 1.0;
-
-        camPos.x += dx * scale;
-        camPos.y += dy * scale;
-        camPos.z += dz * scale;
-
-        if (stepNorm < 1e-4) break;
-      }
-
-      let sumSqErr = 0;
-      let validCount = 0;
-      for (let a of anchors) {
-        const proj = projectWorldToPixel(a.worldPos, camPos, invRotMat);
-        if (proj) {
-          a.projU = proj.u;
-          a.projV = proj.v;
-          a.residualPx = Math.hypot(a.u - proj.u, a.v - proj.v);
-          sumSqErr += a.residualPx * a.residualPx;
-          validCount++;
-        }
-      }
-
-      const rmse = validCount > 0 ? Math.sqrt(sumSqErr / validCount) : 99.9;
-      return { camPos, rmse, validCount };
+    function bilinear(img, x, y) {
+      x = Math.max(0, Math.min(img.w - 1.001, x));
+      y = Math.max(0, Math.min(img.h - 1.001, y));
+      const x0 = x | 0, y0 = y | 0, fx = x - x0, fy = y - y0, i = y0 * img.w + x0, d = img.d;
+      return (d[i] * (1 - fx) + d[i + 1] * fx) * (1 - fy) + (d[i + img.w] * (1 - fx) + d[i + img.w + 1] * fx) * fy;
     }
 
-    function runPnPVisualSLAM(frameData, dt) {
+    function lkTrack(P, C, x, y, gx, gy) {
+      let dx = (gx - x) / 4, dy = (gy - y) / 4;
+      const T = new Float32Array(81), Ix = new Float32Array(81), Iy = new Float32Array(81);
+      for (let l = 2; l >= 0; l--) {
+        const I = P[l], J = C[l], px = x / (1 << l), py = y / (1 << l);
+        let a = 0, b = 0, c = 0, k = 0;
+        for (let j = -4; j <= 4; j++) {
+          for (let i = -4; i <= 4; i++, k++) {
+            T[k] = bilinear(I, px + i, py + j);
+            Ix[k] = (bilinear(I, px + i + 1, py + j) - bilinear(I, px + i - 1, py + j)) * 0.5;
+            Iy[k] = (bilinear(I, px + i, py + j + 1) - bilinear(I, px + i, py + j - 1)) * 0.5;
+            a += Ix[k] * Ix[k]; b += Ix[k] * Iy[k]; c += Iy[k] * Iy[k];
+          }
+        }
+        const det = a * c - b * b;
+        if (det > 1000) {
+          for (let it = 0; it < 10; it++) {
+            let ex = 0, ey = 0;
+            k = 0;
+            for (let j = -4; j <= 4; j++) {
+              for (let i = -4; i <= 4; i++, k++) {
+                const e = T[k] - bilinear(J, px + dx + i, py + dy + j);
+                ex += e * Ix[k]; ey += e * Iy[k];
+              }
+            }
+            const sx = (c * ex - b * ey) / det, sy = (a * ey - b * ex) / det;
+            dx += sx; dy += sy;
+            if (sx * sx + sy * sy < 0.0009) break;
+          }
+        } else if (l === 0) return null;
+        if (l > 0) { dx *= 2; dy *= 2; }
+      }
+      const u = x + dx, v = y + dy;
+      if (u < 6 || v < 6 || u > PROC_WIDTH - 7 || v > PROC_HEIGHT - 7) return null;
+      return { u, v };
+    }
+
+    // ---- 床面との交点と、各点から逆算した現在地のロバスト推定 ----
+    function pixelRay(u, v, q) {
+      return new THREE.Vector3((u - CX) / FOCAL_PX, -(v - CY) / FOCAL_PX, -1).normalize().applyQuaternion(q);
+    }
+    function floorOffset(u, v, q, height) {
+      const r = pixelRay(u, v, q);
+      if (r.y > -0.25) return null;
+      const t = height / -r.y;
+      return t > 7 ? null : { x: r.x * t, z: r.z * t, t };
+    }
+
+    function solveFloorPosition(obs, prev, height) {
+      let best = null, bestScore = 0;
+      for (const h of [prev, ...obs]) {
+        let score = 0;
+        for (const o of obs) if (Math.hypot(o.x - h.x, o.z - h.z) < o.tol) score += o.w;
+        if (score > bestScore) { bestScore = score; best = h; }
+      }
+      if (!best) return null;
+      const inl = obs.filter(o => Math.hypot(o.x - best.x, o.z - best.z) < o.tol);
+      if (inl.length < 6 || inl.length < obs.length * 0.4) return null;
+      let x = 0, z = 0, w = 0;
+      for (const o of inl) { x += o.x * o.w; z += o.z * o.w; w += o.w; }
+      return { x: x / w, z: z / w, count: inl.length };
+    }
+
+    function runVisualInertialOdometry(frameData, dt) {
+      if (state.yawCalibrationQuat === null) {
+        setStatus('「カメラ起動」をタップしてセンサーを許可', 'bg-amber-500');
+        return;
+      }
       const data = frameData.data;
-
-      const curGray = new Uint8Array(PROC_WIDTH * PROC_HEIGHT);
-      for (let i = 0, p = 0; i < data.length; i += 4, p++) {
-        curGray[p] = (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) | 0;
+      const gray = new Float32Array(PROC_WIDTH * PROC_HEIGHT);
+      for (let i = 0, p = 0; p < gray.length; i += 4, p++) {
+        gray[p] = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
       }
+      const pyr = buildPyramid(gray, PROC_WIDTH, PROC_HEIGHT);
+      const q = state.avatarQuaternion.clone();
+      const rate = vo.prevQuat ? THREE.MathUtils.radToDeg(vo.prevQuat.angleTo(q)) / dt : 0;
+      state.angularVelocityDegPerSec = state.angularVelocityDegPerSec * 0.5 + rate * 0.5;
+      const e = new THREE.Euler().setFromQuaternion(q, 'YXZ');
+      state.pose.pitch = THREE.MathUtils.radToDeg(e.x);
+      state.pose.yaw = THREE.MathUtils.radToDeg(e.y);
+      state.pose.roll = THREE.MathUtils.radToDeg(e.z);
+      const height = Math.max(0.3, -state.groundPlaneY);
 
-      // Compute Gyroscope Angular Velocity (deg/s) for Pure-Rotation ZUPT Constraint
-      if (state.prevEulerForRate) {
-        let dYaw = state.pose.yaw - state.prevEulerForRate.yaw;
-        if (dYaw > 180) dYaw -= 360;
-        if (dYaw < -180) dYaw += 360;
-        const dPitch = state.pose.pitch - state.prevEulerForRate.pitch;
-        const dRoll = state.pose.roll - state.prevEulerForRate.roll;
-        const frameRotDeg = Math.hypot(dYaw, dPitch, dRoll);
-        const instRate = frameRotDeg / dt;
-        state.angularVelocityDegPerSec = state.angularVelocityDegPerSec * 0.65 + instRate * 0.35;
-      }
-      const prevRotMatForFlow = state.prevEulerForRate ? getCameraRotationMatrix(state.prevEulerForRate) : getCameraRotationMatrix(state.pose);
-      state.prevEulerForRate = { yaw: state.pose.yaw, pitch: state.pose.pitch, roll: state.pose.roll };
-
-      const rotMat = getCameraRotationMatrix(state.pose);
-      const invRotMat = rotMat.clone().invert();
-      const currentCamOrigin = new THREE.Vector3(state.pose.x, state.pose.y, state.pose.z);
-
-      // 1. Track Existing 2D-3D Anchors via Patch Correlation + De-Rotated Flow Residual Analysis
-      const survivingAnchors = [];
-      const derotatedResidualMags = [];
-      const derotatedVecs = [];
-
-      if (prevGrayFrame) {
-        for (let anchor of state.activeAnchors) {
-          const pred = projectWorldToPixel(anchor.worldPos, currentCamOrigin, invRotMat);
-          const rotPred = computePureRotationExpectedPixel(anchor.u, anchor.v, prevRotMatForFlow, invRotMat);
-
-          // Use pure-rotation predicted pixel as search center so fast chair turns stay locked on the feature
-          const basePredU = rotPred ? rotPred.uRot : (pred ? pred.u : anchor.u);
-          const basePredV = rotPred ? rotPred.vRot : (pred ? pred.v : anchor.v);
-          const searchCenterU = Math.round(basePredU);
-          const searchCenterV = Math.round(basePredV);
-
-          if (searchCenterU < 8 || searchCenterU >= PROC_WIDTH - 8 || searchCenterV < 8 || searchCenterV >= PROC_HEIGHT - 8) {
-            continue;
-          }
-
-          const origU = Math.round(anchor.u);
-          const origV = Math.round(anchor.v);
-          if (origU < 6 || origU >= PROC_WIDTH - 6 || origV < 6 || origV >= PROC_HEIGHT - 6) continue;
-
-          let bestU = searchCenterU;
-          let bestV = searchCenterV;
-          let bestSAD = Infinity;
-
-          for (let sv = -6; sv <= 6; sv += 1) {
-            const candV = searchCenterV + sv;
-            if (candV < 5 || candV >= PROC_HEIGHT - 5) continue;
-
-            for (let su = -6; su <= 6; su += 1) {
-              const candU = searchCenterU + su;
-              if (candU < 5 || candU >= PROC_WIDTH - 5) continue;
-
-              let sad = 0;
-              for (let py = -2; py <= 2; py++) {
-                const rowPrev = (origV + py) * PROC_WIDTH + origU;
-                const rowCur = (candV + py) * PROC_WIDTH + candU;
-                for (let px = -2; px <= 2; px++) {
-                  sad += Math.abs(prevGrayFrame[rowPrev + px] - curGray[rowCur + px]);
-                }
-              }
-              if (sad < bestSAD) {
-                bestSAD = sad;
-                bestU = candU;
-                bestV = candV;
-              }
-            }
-          }
-
-          if (bestSAD / 25.0 < 22.0) {
-            // Measure residual optical flow AFTER subtracting exact camera rotation
-            if (rotPred) {
-              const resDu = bestU - rotPred.uRot;
-              const resDv = bestV - rotPred.vRot;
-              derotatedResidualMags.push(Math.hypot(resDu, resDv));
-              derotatedVecs.push({ u: bestU, v: bestV, du: resDu, dv: resDv });
-            }
-
-            anchor.u = bestU;
-            anchor.v = bestV;
-            anchor.age++;
-            anchor.trail.push({ u: bestU, v: bestV });
-            if (anchor.trail.length > 8) anchor.trail.shift();
-
-            const cIdx = (bestV * PROC_WIDTH + bestU) * 4;
-            anchor.color = {
-              r: data[cIdx] / 255.0,
-              g: data[cIdx + 1] / 255.0,
-              b: data[cIdx + 2] / 255.0
-            };
-            survivingAnchors.push(anchor);
-          }
+      // 1. 追跡（ジャイロで移動先を予測し、往復追跡で誤対応を除去）
+      const alive = [];
+      if (vo.prevPyr && vo.prevPyr[0].w === PROC_WIDTH) {
+        const invQ = q.clone().invert();
+        for (const a of state.activeAnchors) {
+          const r = pixelRay(a.u, a.v, vo.prevQuat).applyQuaternion(invQ);
+          if (r.z > -0.2) continue;
+          const gu = CX + FOCAL_PX * r.x / -r.z, gv = CY - FOCAL_PX * r.y / -r.z;
+          const f = lkTrack(vo.prevPyr, pyr, a.u, a.v, gu, gv);
+          if (!f) continue;
+          const back = lkTrack(pyr, vo.prevPyr, f.u, f.v, f.u + a.u - gu, f.v + a.v - gv);
+          if (!back || Math.hypot(back.u - a.u, back.v - a.v) > 1.0) continue;
+          a.u = f.u; a.v = f.v; a.age++;
+          a.trail.push(f);
+          if (a.trail.length > 8) a.trail.shift();
+          alive.push(a);
         }
       }
 
-      state.activeAnchors = survivingAnchors;
-
-      // 2. Pure-Rotation / Zero-Velocity Update (ZUPT) Discriminator:
-      // Distinguish genuine walking translation from sitting in a chair and rotating left/right.
-      let medianResidualPx = 0;
-      if (derotatedResidualMags.length >= 4) {
-        const sorted = derotatedResidualMags.slice().sort((a, b) => a - b);
-        medianResidualPx = sorted[Math.floor(sorted.length * 0.5)];
-      }
-
-      // Compute radial divergence vs uniform translation flow consistency:
-      // During pure in-place rotation, patch lag creates small erratic/radial residuals correlated with angular velocity.
-      const angularRate = state.angularVelocityDegPerSec;
-      const rotationNoiseFloorPx = 0.85 + Math.min(4.5, angularRate * 0.045);
-
-      // Pure rotation / stationary condition: either high angular rate without strong parallax, or sub-threshold residual flow
-      const isRotatingInPlace = (angularRate > 12.0 && medianResidualPx < rotationNoiseFloorPx * 1.45) ||
-                                (medianResidualPx < rotationNoiseFloorPx);
-
-      if (isRotatingInPlace) {
-        state.zuptTranslationConfidence = Math.max(0.0, state.zuptTranslationConfidence - dt * 5.0);
-      } else {
-        state.zuptTranslationConfidence = Math.min(1.0, state.zuptTranslationConfidence + dt * 3.5);
-      }
-      state.isPureRotationLocked = state.zuptTranslationConfidence < 0.35;
-
-      // Update ZUPT HUD pill
-      if (zuptLockLabel && zuptLockPill) {
-        if (state.isPureRotationLocked) {
-          zuptLockLabel.textContent = angularRate > 8.0
-            ? `回転中: 位置ロック (${angularRate.toFixed(0)}°/s)`
-            : `静止・位置ロック中`;
-          zuptLockPill.className = "px-3 py-1 rounded-full text-[10px] font-mono bg-indigo-950/85 backdrop-blur-md border border-indigo-400/50 text-indigo-200 w-max flex items-center gap-1.5 shadow-lg";
-        } else {
-          zuptLockLabel.textContent = `並進移動検出中 (視差 ${medianResidualPx.toFixed(1)}px)`;
-          zuptLockPill.className = "px-3 py-1 rounded-full text-[10px] font-mono bg-emerald-950/85 backdrop-blur-md border border-emerald-400/50 text-emerald-200 w-max flex items-center gap-1.5 shadow-lg";
+      // 2. 位置推定
+      const still = imu.hasData && imu.energy < 0.12;
+      const tooFast = state.angularVelocityDegPerSec > 90;
+      let tracked = 0;
+      if (!still && !tooFast) {
+        const obs = [];
+        for (const a of alive) {
+          const f = a.worldPos && floorOffset(a.u, a.v, q, height);
+          if (!f) continue;
+          const tol = Math.max(0.03, 2.5 * f.t * f.t / (FOCAL_PX * height));
+          obs.push({ a, x: a.worldPos.x - f.x, z: a.worldPos.z - f.z, tol, w: 1 / (f.t * f.t) });
         }
-      }
-
-      // 3. Solve Camera Translation via Map-to-Frame PnP Gauss-Newton (Gated by ZUPT Translation Confidence)
-      if (state.activeAnchors.length >= 5) {
-        const pnpResult = solvePnPTranslationGaussNewton(state.activeAnchors, currentCamOrigin, rotMat, invRotMat);
-        if (pnpResult && pnpResult.rmse < 24.0) {
-          if (state.isPureRotationLocked) {
-            // Keep position locked during in-place chair rotation or stationary standing,
-            // and re-anchor non-triangulated local features to the current rotation so they don't pull Z backward.
-            for (let a of state.activeAnchors) {
-              if (!a.isTriangulated) {
-                const updatedRay = pixelToWorldRay(a.u, a.v, rotMat);
-                const curDist = a.worldPos.distanceTo(currentCamOrigin);
-                a.worldPos.copy(currentCamOrigin).addScaledVector(updatedRay, Math.max(1.2, curDist));
-                a.birthOrigin.copy(currentCamOrigin);
-                a.birthRay.copy(updatedRay);
-              }
-            }
-            state.reprojectionRMSE = pnpResult.rmse;
-            setStatus(angularRate > 8.0 ? '旋回中 (現在地ロック)' : '現在地ロック中', 'bg-indigo-400');
-          } else {
-            const rawDx = pnpResult.camPos.x - currentCamOrigin.x;
-            const rawDy = pnpResult.camPos.y - currentCamOrigin.y;
-            const rawDz = pnpResult.camPos.z - currentCamOrigin.z;
-            const jumpDist = Math.hypot(rawDx, rawDy, rawDz);
-
-            if (jumpDist < 0.75) {
-              // Attenuate Z-axis creep during simultaneous turning & walking
-              const turnAttenuation = angularRate > 20.0 ? 0.25 : 1.0;
-              const blend = 0.72 * state.zuptTranslationConfidence * turnAttenuation;
-
-              state.pose.x += rawDx * blend;
-              state.pose.y += rawDy * blend * 0.75;
-              state.pose.z += rawDz * blend;
-              state.reprojectionRMSE = pnpResult.rmse;
-              setStatus(`移動追跡中 (${state.triangulatedMapPoints.length}点)`, 'bg-emerald-500');
-            }
-          }
-        } else {
-          setStatus('色エッジ特徴を再探索中...', 'bg-amber-500');
-        }
-      } else {
-        setStatus('色エッジ特徴点をスキャン中...', 'bg-sky-500');
-      }
-
-      const updatedCamOrigin = new THREE.Vector3(state.pose.x, state.pose.y, state.pose.z);
-
-      // 4. Refine Anchor Depths via Multi-View Stereo Triangulation
-      // Strictly disabled during pure/rapid rotation so turning in a chair never creates false 3D landmarks
-      if (!state.isPureRotationLocked && angularRate < 22.0) {
-        for (let anchor of state.activeAnchors) {
-          const baseline = anchor.birthOrigin.distanceTo(updatedCamOrigin);
-          if (!anchor.isTriangulated && baseline >= 0.18 && anchor.age >= 5) {
-            const curRay = pixelToWorldRay(anchor.u, anchor.v, rotMat);
-            const parallaxAngle = anchor.birthRay.angleTo(curRay);
-
-            if (parallaxAngle >= (3.0 * Math.PI) / 180.0) {
-              const triPt = triangulateStereoRays(anchor.birthOrigin, anchor.birthRay, updatedCamOrigin, curRay);
-              if (triPt) {
-                anchor.worldPos.copy(triPt);
-                anchor.isTriangulated = true;
-
-                const isDup = state.triangulatedMapPoints.some(p => p.position.distanceTo(triPt) < 0.12);
-                if (!isDup && state.triangulatedMapPoints.length < MAX_MAP_POINTS) {
-                  state.triangulatedMapPoints.push({
-                    position: triPt.clone(),
-                    color: { ...anchor.color }
-                  });
-                }
+        const sol = solveFloorPosition(obs, { x: state.pose.x, z: state.pose.z }, height);
+        if (sol) {
+          const moved = Math.hypot(sol.x - state.pose.x, sol.z - state.pose.z);
+          if (moved < 3.0 * dt + 0.1) {
+            state.pose.x = sol.x;
+            state.pose.z = sol.z;
+            vo.visualSinceStep += moved;
+            tracked = sol.count;
+            for (const o of obs) {
+              const err = Math.hypot(o.x - sol.x, o.z - sol.z);
+              o.a.bad = err > o.tol * 1.5 ? o.a.bad + 1 : 0;
+              o.a.residualPx = err / o.tol * 2.5;
+              o.a.isTriangulated = err < o.tol;
+              if (o.a.isTriangulated && o.a.age === 15 && state.triangulatedMapPoints.length < MAX_MAP_POINTS &&
+                  !state.triangulatedMapPoints.some(p => p.position.distanceTo(o.a.worldPos) < 0.15)) {
+                state.triangulatedMapPoints.push({ position: o.a.worldPos.clone(), color: { ...o.a.color } });
               }
             }
           }
         }
+      }
+      applySteps();
 
-        // Auto-calibrate ground plane height Y_ground from downward LiDAR depth anchors
-        if (state.lidar.enabled && (performance.now() - state.lidar.lastFloorCalibrationTime) > 1500) {
-          const floorYs = [];
-          for (let a of state.activeAnchors) {
-            if (a.isLidarMetric && a.birthRay.y < -0.35) {
-              const relY = a.worldPos.y - updatedCamOrigin.y;
-              if (relY < -0.35 && relY > -2.40) {
-                floorYs.push(a.worldPos.y);
-              }
-            }
-          }
-          if (floorYs.length >= 4) {
-            floorYs.sort((a, b) => a - b);
-            const medianFloorY = floorYs[Math.floor(floorYs.length * 0.5)];
-            state.groundPlaneY = state.groundPlaneY * 0.75 + medianFloorY * 0.25;
-            sliderGroundHeight.value = state.groundPlaneY.toFixed(2);
-            labelGroundHeight.textContent = `${state.groundPlaneY.toFixed(2)}m`;
-            if (gridHelper3D) gridHelper3D.position.y = state.groundPlaneY + 0.01;
-            if (groundOrthoMesh3D) groundOrthoMesh3D.position.y = state.groundPlaneY + 0.005;
-            state.lidar.lastFloorCalibrationTime = performance.now();
-          }
+      // 3. 外れ点の削除と特徴点の補充（床より上の点は位置計算に使わない）
+      state.activeAnchors = alive.filter(a => a.bad < 3);
+      const place = a => {
+        const f = floorOffset(a.u, a.v, q, height);
+        a.worldPos = f ? new THREE.Vector3(state.pose.x + f.x, -height, state.pose.z + f.z) : null;
+        if (!a.worldPos) a.isTriangulated = false;
+      };
+      state.activeAnchors.forEach(a => {
+        // 高速回転中や視線が水平に近づいた点は置き直す
+        if (tooFast || !a.worldPos || !floorOffset(a.u, a.v, q, height)) { place(a); a.bad = 0; }
+      });
+      if (state.activeAnchors.length < 45) {
+        for (const c of extractColorEdgeCorners(data)) {
+          if (state.activeAnchors.length >= 70) break;
+          if (state.activeAnchors.some(a => Math.hypot(a.u - c.u, a.v - c.v) < 10)) continue;
+          const a = { id: state.nextAnchorId++, u: c.u, v: c.v, trail: [{ u: c.u, v: c.v }], age: 0, bad: 0,
+            residualPx: 0, isTriangulated: false, isLidarMetric: false, color: { r: c.r, g: c.g, b: c.b } };
+          place(a);
+          // 表示・点群用の仮座標（床に当たらない点）
+          state.activeAnchors.push(a);
         }
       }
+      state.activeAnchors.forEach(a => { a.projU = a.u; a.projV = a.v; });
+      vo.prevPyr = pyr;
+      vo.prevQuat = q;
 
-      // 5. Keyframe Feature Replenishment (With Metric LiDAR Depth Initialization when Enabled)
-      const movedFromKF = Math.hypot(
-        state.pose.x - state.lastKeyframePose.x,
-        state.pose.y - state.lastKeyframePose.y,
-        state.pose.z - state.lastKeyframePose.z
-      );
-      const rotatedFromKF = Math.abs(state.pose.yaw - state.lastKeyframePose.yaw) + Math.abs(state.pose.pitch - state.lastKeyframePose.pitch);
-
-      if (state.activeAnchors.length < 24 || movedFromKF > 0.45 || rotatedFromKF > 18.0) {
-        const freshCorners = extractColorEdgeCorners(data, 48);
-        let added = 0;
-
-        for (let c of freshCorners) {
-          const tooClose = state.activeAnchors.some(a => Math.hypot(a.u - c.u, a.v - c.v) < 14);
-          if (tooClose) continue;
-
-          const worldRay = pixelToWorldRay(c.u, c.v, rotMat);
-
-          let matchedExisting3D = null;
-          let bestRayDist = 0.25;
-          for (let mp of state.triangulatedMapPoints) {
-            const toPt = new THREE.Vector3().subVectors(mp.position, updatedCamOrigin);
-            const projLen = toPt.dot(worldRay);
-            if (projLen > 0.4 && projLen < OUTDOOR_MAX_DEPTH) {
-              const perpDist = toPt.sub(worldRay.clone().multiplyScalar(projLen)).length();
-              if (perpDist < bestRayDist) {
-                bestRayDist = perpDist;
-                matchedExisting3D = mp.position.clone();
-              }
-            }
-          }
-
-          // Check LiDAR Metric Depth (0.3m - 5.5m) when LiDAR mode is ON
-          const lidarSample = (!matchedExisting3D && state.lidar.enabled)
-            ? sampleMetricLiDARDepth(c.u, c.v, worldRay, updatedCamOrigin)
-            : null;
-
-          let initialWorldPos;
-          let isMetricLocked = !!matchedExisting3D;
-          let isLidarMetric = false;
-
-          if (matchedExisting3D) {
-            initialWorldPos = matchedExisting3D;
-          } else if (lidarSample) {
-            initialWorldPos = updatedCamOrigin.clone().addScaledVector(worldRay, lidarSample.depth);
-            isMetricLocked = true;
-            isLidarMetric = true;
-          } else {
-            initialWorldPos = updatedCamOrigin.clone().addScaledVector(worldRay, OUTDOOR_INITIAL_PRIOR);
-          }
-
-          state.activeAnchors.push({
-            id: state.nextAnchorId++,
-            u: c.u,
-            v: c.v,
-            trail: [{ u: c.u, v: c.v }],
-            worldPos: initialWorldPos,
-            birthOrigin: updatedCamOrigin.clone(),
-            birthRay: worldRay,
-            isTriangulated: isMetricLocked,
-            isLidarMetric: isLidarMetric,
-            projU: c.u,
-            projV: c.v,
-            residualPx: 0,
-            color: { r: c.r, g: c.g, b: c.b },
-            age: 0
-          });
-          added++;
-          if (state.activeAnchors.length >= 46) break;
-        }
-
-        if (added > 0) {
-          state.keyframeCount++;
-          state.lastKeyframePose = {
-            x: state.pose.x,
-            y: state.pose.y,
-            z: state.pose.z,
-            yaw: state.pose.yaw,
-            pitch: state.pose.pitch
-          };
-        }
+      // 4. 軌跡・距離・表示
+      const p = state.pose;
+      if (!vo.lastTraj) {
+        vo.lastTraj = { x: p.x, y: 0, z: p.z };
+        state.trajectory3D.push({ ...vo.lastTraj, timestamp: performance.now() });
+      }
+      const step = Math.hypot(p.x - vo.lastTraj.x, p.z - vo.lastTraj.z);
+      if (step > 0.1) {
+        state.totalDistance += step;
+        vo.lastTraj = { x: p.x, y: 0, z: p.z };
+        state.trajectory3D.push({ ...vo.lastTraj, timestamp: performance.now() });
       }
 
-      // Count active metric LiDAR anchors & update LiDAR status telemetry
-      let lidarCount = 0;
-      for (let a of state.activeAnchors) {
-        if (a.isLidarMetric) lidarCount++;
-      }
-      state.lidar.validSampleCount = lidarCount;
-      updateLiDARUIState();
-
-      // 6. Update Total Distance & Trajectory Only When Not Rotation-Locked
-      if (!state.isPureRotationLocked) {
-        const stepDist = Math.hypot(
-          state.pose.x - state.lastPose.x,
-          state.pose.y - state.lastPose.y,
-          state.pose.z - state.lastPose.z
-        );
-        if (stepDist > 0.005 && stepDist < 1.0) {
-          state.totalDistance += stepDist;
-        }
-
-        if (
-          state.trajectory3D.length === 0 ||
-          Math.hypot(
-            state.pose.x - state.trajectory3D[state.trajectory3D.length - 1].x,
-            state.pose.y - state.trajectory3D[state.trajectory3D.length - 1].y,
-            state.pose.z - state.trajectory3D[state.trajectory3D.length - 1].z
-          ) > 0.05
-        ) {
-          state.trajectory3D.push({
-            x: state.pose.x,
-            y: state.pose.y,
-            z: state.pose.z,
-            timestamp: performance.now()
-          });
-        }
-      }
-      state.lastPose = { x: state.pose.x, y: state.pose.y, z: state.pose.z };
-
-      // Update Telemetry UI
-      posXElem.innerHTML = `${state.pose.x.toFixed(2)}<span class="text-[9px] font-normal text-slate-400 ml-0.5">m</span>`;
-      posYElem.innerHTML = `${state.pose.y.toFixed(2)}<span class="text-[9px] font-normal text-slate-400 ml-0.5">m</span>`;
-      posZElem.innerHTML = `${state.pose.z.toFixed(2)}<span class="text-[9px] font-normal text-slate-400 ml-0.5">m</span>`;
+      state.isPureRotationLocked = still || tooFast;
+      const walking = performance.now() - imu.lastPeak < 1200;
+      const label = still ? '静止・位置ロック中' : tooFast ? '高速回転中: 位置ロック'
+        : tracked ? `床面追跡中 (${tracked}点)` : walking ? '歩数で推定中' : '床を映すと精度が上がります';
+      zuptLockLabel.textContent = label;
+      setStatus(label, tracked ? 'bg-emerald-500' : 'bg-sky-500');
+      posXElem.textContent = `${p.x.toFixed(2)}m`;
+      posYElem.textContent = `${p.y.toFixed(2)}m`;
+      posZElem.textContent = `${p.z.toFixed(2)}m`;
       statDistElem.textContent = `${state.totalDistance.toFixed(2)}m`;
-
-      prevGrayFrame = curGray;
     }
 
     // ==========================================
@@ -1853,8 +1514,9 @@
 
       if (state.viewMode !== 'camera') return;
 
-      const scaleX = width / PROC_WIDTH;
-      const scaleY = height / PROC_HEIGHT;
+      const scaleX = Math.max(width / PROC_WIDTH, height / PROC_HEIGHT);
+      const scaleY = scaleX;
+      trackingCtx.setTransform(1, 0, 0, 1, (width - PROC_WIDTH * scaleX) / 2, (height - PROC_HEIGHT * scaleY) / 2);
 
       for (let a of state.activeAnchors) {
         const obsX = a.u * scaleX;
@@ -1896,6 +1558,7 @@
         trackingCtx.strokeStyle = '#ffffff';
         trackingCtx.stroke();
       }
+      trackingCtx.setTransform(1, 0, 0, 1, 0, 0);
     }
 
     // ==========================================
@@ -2504,6 +2167,8 @@
     // 8. ORIGIN RESET
     // ==========================================
     function resetOriginPosition() {
+      resetVO();
+      imu.steps = 0;
       state.pose = { x: 0, y: 0, z: 0, pitch: 0, yaw: 0, roll: 0 };
       state.lastPose = { x: 0, y: 0, z: 0 };
       state.sensor.initAlpha = null;

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>GPS-less Visual-Inertial + LiDAR Hybrid SLAM (v2026.12.21-1305)</title>
+  <title>GPS-less Visual-Inertial + LiDAR Hybrid SLAM (v2026.12.21-1431)</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Three.js for 3D Spatial Rendering -->
@@ -78,7 +78,7 @@
         <div id="status-indicator" class="w-2.5 h-2.5 rounded-full bg-amber-500 status-pulse shrink-0"></div>
         <span class="text-[11px] font-bold tracking-wider uppercase text-sky-400 truncate">Hybrid SLAM</span>
         <span id="app-build-ver" class="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-cyan-950 text-cyan-300 border border-cyan-400/50 shrink-0">
-          v2026.12.21-1305
+          v2026.12.21-1431
         </span>
       </div>
       <div class="flex items-center space-x-1.5 shrink-0">
@@ -296,7 +296,7 @@
     <!-- 1. Start Camera & Gyro -->
     <button id="btn-start-cam" class="py-2.5 px-2 rounded-2xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 flex items-center justify-center space-x-1.5 text-emerald-200 active:scale-95 transition">
       <i class="fa-solid fa-video text-xs text-emerald-400"></i>
-      <span id="label-cam-btn" class="text-xs font-bold">カメラ起動</span>
+      <span id="label-cam-btn" class="text-xs font-bold">追跡開始</span>
     </button>
 
     <!-- 2. Reset Origin -->
@@ -322,9 +322,9 @@
      * - Metric LiDAR depth anchor initialization (0.3m - 5.5m effective range, 1.45x PnP weight, auto floor Y)
      * - Pure-Rotation / Zero-Velocity Update (ZUPT) constraint eliminating backward (+Z) drift
      * - Three-Mode Navigation ('camera', '3d', '2d') & 1200x1200 Top-Down Nadir Orthomosaic Export
-     * Version: v2026.12.21-1305
+     * Version: v2026.12.21-1431
      */
-    const APP_BUILD_VERSION = "v2026.12.21-1305";
+    const APP_BUILD_VERSION = "v2026.12.21-1431";
 
     // Pinhole Camera Intrinsics (iPhone Rear Wide ~68 deg horizontal FOV)
     let PROC_WIDTH = 320;
@@ -521,7 +521,8 @@
       setupEventListeners();
       updateViewportLayout();
 
-      await startCameraAndSensors();
+      setStatus('停止中', 'bg-amber-500');
+      updateRunStatus();
       requestAnimationFrame(mainLoop);
     });
 
@@ -668,16 +669,28 @@
         setStatus('色エッジ特徴トラッキング中', 'bg-emerald-500');
       } catch (err) {
         console.warn("Camera gesture required:", err);
-        setStatus('「カメラ起動」をタップ', 'bg-amber-500');
+        setStatus('「追跡開始」をタップ', 'bg-amber-500');
       }
+    }
+
+    function stopTracking() {
+      state.isTracking = false;
+      state.isCameraReady = false;
+      if (videoElem.srcObject) videoElem.srcObject.getTracks().forEach(t => t.stop());
+      videoElem.srcObject = null;
+      state.activeAnchors = [];
+      vo.prevPyr = null;
+      vo.tracked = 0;
+      setStatus('停止中', 'bg-amber-500');
+      updateRunStatus();
     }
 
     function updateRunStatus() {
       const track = videoElem.srcObject && videoElem.srcObject.getVideoTracks()[0];
       let text = '追跡中', color = 'text-emerald-300';
       const warn = (t) => { text = t; color = 'text-amber-300'; };
-      if (!track) warn('カメラ起動');
-      else if (track.readyState === 'ended') warn('再起動する');
+      if (!state.isTracking || !track) { text = '追跡開始'; color = 'text-emerald-200'; }
+      else if (track.readyState === 'ended') warn('映像停止');
       else if (videoElem.paused || track.muted) warn('映像停止');
       else if (state.yawCalibrationQuat === null) warn('センサー待ち');
       else if (vo.error) warn('エラー');
@@ -707,8 +720,17 @@
     // 2. SENSORS & 3-MODE UI EVENT HANDLERS
     // ==========================================
     function setupEventListeners() {
+      let starting = false;
       btnStartCam.addEventListener('click', async () => {
-        await startCameraAndSensors();
+        if (starting) return;
+        if (state.isTracking) { stopTracking(); return; }
+        starting = true;
+        vo.prevPyr = null;
+        state.activeAnchors = [];
+        state.pose.y = 0;
+        imu.steps = 0;
+        imu.pending = 0;
+        try { await startCameraAndSensors(); } finally { starting = false; }
         ensureVideoPlaying();
       });
 
@@ -1399,9 +1421,27 @@
       return { x: x / w, z: z / w, count: inl.length };
     }
 
+    // 点の見え方の広がり・縮みからカメラの高さを解く（P = C + h・k）
+    function solveHeight(inl, height) {
+      if (inl.length < 8) return null;
+      let W = 0, px = 0, pz = 0, kx = 0, kz = 0;
+      const pts = inl.map(o => ({ w: o.w, px: o.a.worldPos.x, pz: o.a.worldPos.z,
+        kx: (o.a.worldPos.x - o.x) / height, kz: (o.a.worldPos.z - o.z) / height }));
+      for (const q of pts) { W += q.w; px += q.w * q.px; pz += q.w * q.pz; kx += q.w * q.kx; kz += q.w * q.kz; }
+      px /= W; pz /= W; kx /= W; kz /= W;
+      let num = 0, den = 0;
+      for (const q of pts) {
+        num += q.w * ((q.px - px) * (q.kx - kx) + (q.pz - pz) * (q.kz - kz));
+        den += q.w * ((q.kx - kx) ** 2 + (q.kz - kz) ** 2);
+      }
+      if (den / W < 0.02) return null;
+      const h = num / den;
+      return Math.abs(h - height) < 0.4 ? { height: h } : null;
+    }
+
     function runVisualInertialOdometry(frameData, dt) {
       if (state.yawCalibrationQuat === null) {
-        setStatus('「カメラ起動」をタップしてセンサーを許可', 'bg-amber-500');
+        setStatus('「追跡開始」をタップしてセンサーを許可', 'bg-amber-500');
         return;
       }
       const data = frameData.data;
@@ -1417,7 +1457,9 @@
       state.pose.pitch = THREE.MathUtils.radToDeg(e.x);
       state.pose.yaw = THREE.MathUtils.radToDeg(e.y);
       state.pose.roll = THREE.MathUtils.radToDeg(e.z);
-      const height = Math.max(0.3, -state.groundPlaneY);
+      // 床からの高さ = 開始時の高さ(スライダー値) + 推定した上下移動
+      const baseHeight = Math.max(0.3, -state.groundPlaneY);
+      let height = Math.max(0.25, baseHeight + state.pose.y);
 
       // 1. 追跡（ジャイロで移動先を予測し、往復追跡で誤対応を除去）
       const alive = [];
@@ -1459,6 +1501,14 @@
             state.pose.z = sol.z;
             vo.visualSinceStep += moved;
             tracked = sol.count;
+            const h = solveHeight(obs.filter(o => Math.hypot(o.x - sol.x, o.z - sol.z) < o.tol), height);
+            if (h) {
+              let next = height + (h.height - height) * 0.25;
+              // 歩行中は持つ高さがほぼ一定なので、開始時の高さへ緩やかに戻す
+              if (performance.now() - imu.lastPeak < 1200) next += (baseHeight - next) * 0.05;
+              height = Math.max(0.25, Math.min(2.3, next));
+              state.pose.y = height - baseHeight;
+            }
             for (const o of obs) {
               const err = Math.hypot(o.x - sol.x, o.z - sol.z);
               o.a.bad = err > o.tol * 1.5 ? o.a.bad + 1 : 0;
@@ -1483,7 +1533,7 @@
       state.activeAnchors = alive.filter(a => a.bad < 3);
       const place = a => {
         const f = floorOffset(a.u, a.v, q, height);
-        a.worldPos = f ? new THREE.Vector3(state.pose.x + f.x, -height, state.pose.z + f.z) : null;
+        a.worldPos = f ? new THREE.Vector3(state.pose.x + f.x, -baseHeight, state.pose.z + f.z) : null;
         if (!a.worldPos) a.isTriangulated = false;
       };
       state.activeAnchors.forEach(a => {
@@ -1508,13 +1558,13 @@
       // 4. 軌跡・距離・表示
       const p = state.pose;
       if (!vo.lastTraj) {
-        vo.lastTraj = { x: p.x, y: 0, z: p.z };
+        vo.lastTraj = { x: p.x, y: p.y, z: p.z };
         state.trajectory3D.push({ ...vo.lastTraj, timestamp: performance.now() });
       }
       const step = Math.hypot(p.x - vo.lastTraj.x, p.z - vo.lastTraj.z);
-      if (step > 0.1) {
-        state.totalDistance += step;
-        vo.lastTraj = { x: p.x, y: 0, z: p.z };
+      if (step > 0.1 || Math.abs(p.y - vo.lastTraj.y) > 0.1) {
+        if (step > 0.1) state.totalDistance += step;
+        vo.lastTraj = { x: p.x, y: p.y, z: p.z };
         state.trajectory3D.push({ ...vo.lastTraj, timestamp: performance.now() });
       }
 

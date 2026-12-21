@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>GPS-less Visual-Inertial + LiDAR Hybrid SLAM (v2026.12.21-1431)</title>
+  <title>GPS-less Visual-Inertial + LiDAR Hybrid SLAM (v2026.12.21-1506)</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Three.js for 3D Spatial Rendering -->
@@ -78,7 +78,7 @@
         <div id="status-indicator" class="w-2.5 h-2.5 rounded-full bg-amber-500 status-pulse shrink-0"></div>
         <span class="text-[11px] font-bold tracking-wider uppercase text-sky-400 truncate">Hybrid SLAM</span>
         <span id="app-build-ver" class="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-cyan-950 text-cyan-300 border border-cyan-400/50 shrink-0">
-          v2026.12.21-1431
+          v2026.12.21-1506
         </span>
       </div>
       <div class="flex items-center space-x-1.5 shrink-0">
@@ -182,7 +182,7 @@
         <div class="flex items-center justify-between gap-1.5 pb-1.5 border-b border-white/10 shrink-0">
           <div class="min-w-0">
             <div class="text-xs font-bold text-white flex items-center gap-1.5">
-              <i class="fa-solid fa-satellite text-sky-400"></i> 真上オルソ写真 (1200×1200)
+              <i class="fa-solid fa-satellite text-sky-400"></i> 真上オルソ写真 (2400×2400)
             </div>
             <div id="ortho-status-desc" class="text-[10px] text-slate-300 font-mono truncate">
               撮影コマから真上視点を逆射影合成します
@@ -211,7 +211,7 @@
 
         <!-- High-Resolution 2D Orthomosaic Canvas Preview -->
         <div class="relative flex-1 my-1.5 bg-slate-900/90 rounded-2xl border border-white/10 overflow-hidden flex items-center justify-center">
-          <canvas id="export-map-canvas" width="1200" height="1200" class="max-w-full max-h-full aspect-square object-contain"></canvas>
+          <canvas id="export-map-canvas" width="2400" height="2400" class="max-w-full max-h-full aspect-square object-contain"></canvas>
           <div id="ortho-rendering-badge" class="hidden absolute inset-0 bg-black/65 backdrop-blur-sm flex flex-col items-center justify-center text-sky-300 gap-2">
             <i class="fa-solid fa-spinner fa-spin text-2xl"></i>
             <span class="text-xs font-bold">真上オルソ写真を合成中...</span>
@@ -321,10 +321,10 @@
      * - Hardware / WebXR 'depth-sensing' detection + iOS Pro LiDAR heuristic with manual ON/OFF toggle
      * - Metric LiDAR depth anchor initialization (0.3m - 5.5m effective range, 1.45x PnP weight, auto floor Y)
      * - Pure-Rotation / Zero-Velocity Update (ZUPT) constraint eliminating backward (+Z) drift
-     * - Three-Mode Navigation ('camera', '3d', '2d') & 1200x1200 Top-Down Nadir Orthomosaic Export
-     * Version: v2026.12.21-1431
+     * - Three-Mode Navigation ('camera', '3d', '2d') & 2400x2400 Top-Down Nadir Orthomosaic Export
+     * Version: v2026.12.21-1506
      */
-    const APP_BUILD_VERSION = "v2026.12.21-1431";
+    const APP_BUILD_VERSION = "v2026.12.21-1506";
 
     // Pinhole Camera Intrinsics (iPhone Rear Wide ~68 deg horizontal FOV)
     let PROC_WIDTH = 320;
@@ -342,9 +342,9 @@
     const MAX_MAP_POINTS = 8000;
 
     // Keyframe Capture Buffer (640x480 base aspect) for Nadir-Weighted Orthophoto Reconstruction
-    const ORTHO_KF_W = 640;
-    const ORTHO_KF_H = 480;
-    const MAX_ORTHO_KEYFRAMES = 96;
+    const ORTHO_KF_W = 960;
+    const ORTHO_KF_H = 720;
+    const MAX_ORTHO_KEYFRAMES = 60;
 
     const kfCaptureCanvas = document.createElement('canvas');
     kfCaptureCanvas.width = ORTHO_KF_W;
@@ -1045,8 +1045,8 @@
 
       let capW = ORTHO_KF_W;
       let capH = Math.round(ORTHO_KF_W / vidAspect);
-      if (capH > 640) {
-        capH = 640;
+      if (capH > ORTHO_KF_W) {
+        capH = ORTHO_KF_W;
         capW = Math.round(capH * vidAspect);
       }
 
@@ -1173,6 +1173,16 @@
       vo.prevPyr = null;
     }
 
+    function syncRendererSize() {
+      if (!renderer3D || !camera3D) return;
+      const w = threeCanvasContainer.clientWidth, h = threeCanvasContainer.clientHeight;
+      const c = renderer3D.domElement;
+      if (!w || !h || (c.clientWidth === w && c.clientHeight === h)) return;
+      renderer3D.setSize(w, h);
+      camera3D.aspect = w / h;
+      camera3D.updateProjectionMatrix();
+    }
+
     function mainLoop() {
       requestAnimationFrame(mainLoop);
       try { mainLoopStep(); } catch (err) { vo.error = err.message; console.error(err); }
@@ -1197,7 +1207,10 @@
       }
 
       render2DCameraFeaturesOverlay();
-      if (state.viewMode === '3d') {
+      // カメラモードの小窓も約15fpsで更新する
+      if (state.viewMode === '3d' || (state.viewMode === 'camera' && now - (vo.pipAt || 0) > 66)) {
+        vo.pipAt = now;
+        syncRendererSize();
         update3DScene();
       }
     }
@@ -1873,20 +1886,25 @@
     // ==========================================
     // 7. TRUE TOP-DOWN (NADIR) 2D ORTHOMOSAIC RECONSTRUCTION
     // ==========================================
+    let orthoTimer = null;
     function triggerOrthomosaicReconstruction() {
+      clearTimeout(orthoTimer);
       orthoRenderingBadge.classList.remove('hidden');
       requestAnimationFrame(() => {
-        setTimeout(() => {
+        clearTimeout(orthoTimer);
+        orthoTimer = setTimeout(() => {
           reconstructTopDownOrthomosaic();
           orthoRenderingBadge.classList.add('hidden');
-        }, 20);
+        }, 250);
       });
     }
 
     function reconstructTopDownOrthomosaic() {
-      const W = exportMapCanvas.width;   // 1200
-      const H = exportMapCanvas.height;  // 1200
+      const W = 1200; // 描画は1200基準の座標で行い、2倍の画素数で出力する
+      const H = 1200;
       const ctx = exportMapCtx;
+      ctx.setTransform(exportMapCanvas.width / W, 0, 0, exportMapCanvas.height / H, 0, 0);
+      ctx.imageSmoothingQuality = 'high';
       const groundY = state.groundPlaneY;
 
       ctx.fillStyle = '#070d19';
@@ -1943,7 +1961,7 @@
       let validGroundPixels = 0;
 
       if (chkExportPhoto.checked && kfs.length > 0) {
-        const ORTHO_GRID = 600;
+        const ORTHO_GRID = 1600;
         const orthoImg = ctx.createImageData(ORTHO_GRID, ORTHO_GRID);
         const out = orthoImg.data;
         const relVec = new THREE.Vector3();
@@ -1992,7 +2010,8 @@
               const edgeFeather = Math.min(1.0, borderDist * 5.0);
 
               const nadirWeight = rayDownCos * rayDownCos * rayDownCos * rayDownCos;
-              const weight = (nadirWeight * kf.nadirCos * edgeFeather) / (distSq + 0.05);
+              const score = (nadirWeight * kf.nadirCos * edgeFeather) / (distSq + 0.05);
+              const weight = score * score * score; // 最良の画像を優先してぼけを抑える
 
               const u0 = u | 0;
               const v0 = v | 0;
@@ -2020,7 +2039,7 @@
             }
 
             const pIdx = (gy * ORTHO_GRID + gx) * 4;
-            if (sumW > 0.00001) {
+            if (sumW > 1e-18) {
               out[pIdx] = (sumR / sumW) | 0;
               out[pIdx + 1] = (sumG / sumW) | 0;
               out[pIdx + 2] = (sumB / sumW) | 0;

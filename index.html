@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>GPS-less Visual-Inertial + LiDAR Hybrid SLAM (v2026.12.21-1258)</title>
+  <title>GPS-less Visual-Inertial + LiDAR Hybrid SLAM (v2026.12.21-1305)</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Three.js for 3D Spatial Rendering -->
@@ -78,7 +78,7 @@
         <div id="status-indicator" class="w-2.5 h-2.5 rounded-full bg-amber-500 status-pulse shrink-0"></div>
         <span class="text-[11px] font-bold tracking-wider uppercase text-sky-400 truncate">Hybrid SLAM</span>
         <span id="app-build-ver" class="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-cyan-950 text-cyan-300 border border-cyan-400/50 shrink-0">
-          v2026.12.21-1258
+          v2026.12.21-1305
         </span>
       </div>
       <div class="flex items-center space-x-1.5 shrink-0">
@@ -322,9 +322,9 @@
      * - Metric LiDAR depth anchor initialization (0.3m - 5.5m effective range, 1.45x PnP weight, auto floor Y)
      * - Pure-Rotation / Zero-Velocity Update (ZUPT) constraint eliminating backward (+Z) drift
      * - Three-Mode Navigation ('camera', '3d', '2d') & 1200x1200 Top-Down Nadir Orthomosaic Export
-     * Version: v2026.12.21-1258
+     * Version: v2026.12.21-1305
      */
-    const APP_BUILD_VERSION = "v2026.12.21-1258";
+    const APP_BUILD_VERSION = "v2026.12.21-1305";
 
     // Pinhole Camera Intrinsics (iPhone Rear Wide ~68 deg horizontal FOV)
     let PROC_WIDTH = 320;
@@ -637,7 +637,8 @@
       }
 
       try {
-        if (!videoElem.srcObject) {
+        const oldTrack = videoElem.srcObject && videoElem.srcObject.getVideoTracks()[0];
+        if (!oldTrack || oldTrack.readyState === 'ended') {
           const constraints = {
             video: {
               facingMode: { ideal: "environment" },
@@ -663,13 +664,33 @@
         await videoElem.play();
         state.isCameraReady = true;
         state.isTracking = true;
-        labelCamBtn.textContent = "稼働中";
+        updateRunStatus();
         setStatus('色エッジ特徴トラッキング中', 'bg-emerald-500');
       } catch (err) {
         console.warn("Camera gesture required:", err);
         setStatus('「カメラ起動」をタップ', 'bg-amber-500');
       }
     }
+
+    function updateRunStatus() {
+      const track = videoElem.srcObject && videoElem.srcObject.getVideoTracks()[0];
+      let text = '追跡中', color = 'text-emerald-300';
+      const warn = (t) => { text = t; color = 'text-amber-300'; };
+      if (!track) warn('カメラ起動');
+      else if (track.readyState === 'ended') warn('再起動する');
+      else if (videoElem.paused || track.muted) warn('映像停止');
+      else if (state.yawCalibrationQuat === null) warn('センサー待ち');
+      else if (vo.error) warn('エラー');
+      else if (performance.now() - vo.processedAt > 1500) warn('処理停止');
+      else if (state.angularVelocityDegPerSec > 90) warn('回転中');
+      else if (state.isPureRotationLocked) { text = '静止中'; color = 'text-sky-300'; }
+      else if (vo.tracked) text = `追跡中 ${vo.tracked}点`;
+      else if (performance.now() - imu.lastPeak < 1500) { text = '歩数推定'; color = 'text-cyan-300'; }
+      else warn('床が見えない');
+      labelCamBtn.textContent = text;
+      labelCamBtn.className = `text-xs font-bold ${color}`;
+    }
+    setInterval(updateRunStatus, 400);
 
     function ensureVideoPlaying() {
       if (videoElem && videoElem.srcObject && videoElem.paused) {
@@ -1131,12 +1152,20 @@
     }
 
     function mainLoop() {
+      requestAnimationFrame(mainLoop);
+      try { mainLoopStep(); } catch (err) { vo.error = err.message; console.error(err); }
+    }
+
+    function mainLoopStep() {
       const now = performance.now();
       const dt = Math.max(0.005, Math.min(0.1, (now - state.lastFrameTime) / 1000));
       state.lastFrameTime = now;
 
-      // 同じ映像フレームを二度処理しない
-      if (state.isTracking && videoElem.readyState >= 2 && videoElem.videoWidth && videoElem.currentTime !== vo.lastVideoTime) {
+      ensureVideoPlaying(); // 画面切り替えで止まった映像を再開
+      // 新しい映像フレームを処理する
+      if (state.isTracking && videoElem.readyState >= 2 && videoElem.videoWidth && (videoElem.currentTime !== vo.lastVideoTime || now - vo.processedAt > 100)) {
+        vo.processedAt = now;
+        vo.error = null;
         const frameDt = vo.lastVideoTime < 0 ? dt : Math.max(0.01, Math.min(0.2, videoElem.currentTime - vo.lastVideoTime));
         vo.lastVideoTime = videoElem.currentTime;
         updateProcSize();
@@ -1149,7 +1178,6 @@
       if (state.viewMode === '3d') {
         update3DScene();
       }
-      requestAnimationFrame(mainLoop);
     }
 
     /**
@@ -1235,7 +1263,7 @@
     const STRIDE_M = 0.65;
     const vo = {};
     function resetVO() {
-      Object.assign(vo, { prevPyr: null, prevQuat: null, lastVideoTime: -1, visualSinceStep: 0, lastTraj: null });
+      Object.assign(vo, { prevPyr: null, prevQuat: null, lastVideoTime: -1, processedAt: 0, fails: 0, tracked: 0, error: null, visualSinceStep: 0, lastTraj: null });
     }
     resetVO();
     const imu = { g: 9.8, dyn: 0, energy: 1, armed: true, lastPeak: 0, pending: 0, steps: 0, hasData: false };
@@ -1411,7 +1439,8 @@
       }
 
       // 2. 位置推定
-      const still = imu.hasData && imu.energy < 0.12;
+      const flows = alive.map(a => { const t = a.trail; return t.length > 1 ? Math.hypot(a.u - t[t.length - 2].u, a.v - t[t.length - 2].v) : 0; }).sort((x, y) => x - y);
+      const still = imu.hasData && imu.energy < 0.12 && (flows[flows.length >> 1] || 0) < 0.6;
       const tooFast = state.angularVelocityDegPerSec > 90;
       let tracked = 0;
       if (!still && !tooFast) {
@@ -1443,6 +1472,11 @@
           }
         }
       }
+      // 解けない状態が続いたら、現在地を基準に点を置き直す（固まるのを防ぐ）
+      vo.tracked = tracked;
+      vo.fails = (tracked || still || tooFast) ? 0 : vo.fails + 1;
+      const reseed = vo.fails >= 5;
+      if (reseed) vo.fails = 0;
       applySteps();
 
       // 3. 外れ点の削除と特徴点の補充（床より上の点は位置計算に使わない）
@@ -1454,7 +1488,7 @@
       };
       state.activeAnchors.forEach(a => {
         // 高速回転中や視線が水平に近づいた点は置き直す
-        if (tooFast || !a.worldPos || !floorOffset(a.u, a.v, q, height)) { place(a); a.bad = 0; }
+        if (tooFast || reseed || !a.worldPos || !floorOffset(a.u, a.v, q, height)) { place(a); a.bad = 0; }
       });
       if (state.activeAnchors.length < 45) {
         for (const c of extractColorEdgeCorners(data)) {
@@ -1739,7 +1773,8 @@
         }
       }
 
-      const totalPts = state.triangulatedMapPoints.length + state.activeAnchors.length;
+      const floorAnchors = state.activeAnchors.filter(a => a.worldPos);
+      const totalPts = state.triangulatedMapPoints.length + floorAnchors.length;
       if (totalPts > 0) {
         const positions = new Float32Array(totalPts * 3);
         const colors = new Float32Array(totalPts * 3);
@@ -1755,7 +1790,7 @@
           idx++;
         }
 
-        for (let a of state.activeAnchors) {
+        for (let a of floorAnchors) {
           positions[idx * 3] = a.worldPos.x;
           positions[idx * 3 + 1] = a.worldPos.y;
           positions[idx * 3 + 2] = a.worldPos.z;

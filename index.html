@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>GPS-less Visual-Inertial + LiDAR Hybrid SLAM (v2026.12.21-1506)</title>
+  <title>GPS-less Visual-Inertial + LiDAR Hybrid SLAM (v2026.12.22-1710)</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Three.js for 3D Spatial Rendering -->
@@ -78,7 +78,7 @@
         <div id="status-indicator" class="w-2.5 h-2.5 rounded-full bg-amber-500 status-pulse shrink-0"></div>
         <span class="text-[11px] font-bold tracking-wider uppercase text-sky-400 truncate">Hybrid SLAM</span>
         <span id="app-build-ver" class="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-cyan-950 text-cyan-300 border border-cyan-400/50 shrink-0">
-          v2026.12.21-1506
+          v2026.12.22-1710
         </span>
       </div>
       <div class="flex items-center space-x-1.5 shrink-0">
@@ -322,9 +322,9 @@
      * - Metric LiDAR depth anchor initialization (0.3m - 5.5m effective range, 1.45x PnP weight, auto floor Y)
      * - Pure-Rotation / Zero-Velocity Update (ZUPT) constraint eliminating backward (+Z) drift
      * - Three-Mode Navigation ('camera', '3d', '2d') & 2400x2400 Top-Down Nadir Orthomosaic Export
-     * Version: v2026.12.21-1506
+     * Version: v2026.12.22-1710
      */
-    const APP_BUILD_VERSION = "v2026.12.21-1506";
+    const APP_BUILD_VERSION = "v2026.12.22-1710";
 
     // Pinhole Camera Intrinsics (iPhone Rear Wide ~68 deg horizontal FOV)
     let PROC_WIDTH = 320;
@@ -1218,10 +1218,10 @@
     /**
      * Multi-Channel RGB Color-Edge Shi-Tomasi Corner Detector with Grid-NMS
      */
-    function extractColorEdgeCorners(data, maxCorners = 70) {
+    function extractColorEdgeCorners(data, maxCorners = 90) {
       const corners = [];
-      const rows = PROC_HEIGHT > PROC_WIDTH ? 10 : 7;
-      const cols = PROC_HEIGHT > PROC_WIDTH ? 7 : 10;
+      const rows = PROC_HEIGHT > PROC_WIDTH ? 12 : 8;
+      const cols = PROC_HEIGHT > PROC_WIDTH ? 8 : 12;
       const cellW = Math.floor(PROC_WIDTH / cols);
       const cellH = Math.floor(PROC_HEIGHT / rows);
 
@@ -1298,7 +1298,7 @@
     const STRIDE_M = 0.65;
     const vo = {};
     function resetVO() {
-      Object.assign(vo, { prevPyr: null, prevQuat: null, lastVideoTime: -1, processedAt: 0, fails: 0, tracked: 0, error: null, visualSinceStep: 0, lastTraj: null });
+      Object.assign(vo, { voxels: new Set(), prevPyr: null, prevQuat: null, lastVideoTime: -1, processedAt: 0, fails: 0, tracked: 0, error: null, visualSinceStep: 0, lastTraj: null });
     }
     resetVO();
     const imu = { g: 9.8, dyn: 0, energy: 1, armed: true, lastPeak: 0, pending: 0, steps: 0, hasData: false };
@@ -1452,6 +1452,58 @@
       return Math.abs(h - height) < 0.4 ? { height: h } : null;
     }
 
+    // ---- 壁・物の3D点: 複数視点の視線(レイ)から最小二乗で交点を求める ----
+    function triangulateTrack(obs) {
+      let m = [0, 0, 0, 0, 0, 0], b = [0, 0, 0]; // 対称行列 xx,xy,xz,yy,yz,zz
+      for (const o of obs) {
+        const d = o.d, c = o.c;
+        const a = [1 - d.x * d.x, -d.x * d.y, -d.x * d.z, 1 - d.y * d.y, -d.y * d.z, 1 - d.z * d.z];
+        for (let i = 0; i < 6; i++) m[i] += a[i];
+        b[0] += a[0] * c.x + a[1] * c.y + a[2] * c.z;
+        b[1] += a[1] * c.x + a[3] * c.y + a[4] * c.z;
+        b[2] += a[2] * c.x + a[4] * c.y + a[5] * c.z;
+      }
+      const [xx, xy, xz, yy, yz, zz] = m;
+      const det = xx * (yy * zz - yz * yz) - xy * (xy * zz - yz * xz) + xz * (xy * yz - yy * xz);
+      if (Math.abs(det) < 1e-4) return null;
+      const X = new THREE.Vector3(
+        (b[0] * (yy * zz - yz * yz) - xy * (b[1] * zz - yz * b[2]) + xz * (b[1] * yz - yy * b[2])) / det,
+        (xx * (b[1] * zz - yz * b[2]) - b[0] * (xy * zz - yz * xz) + xz * (xy * b[2] - b[1] * xz)) / det,
+        (xx * (yy * b[2] - b[1] * yz) - xy * (xy * b[2] - b[1] * xz) + b[0] * (xy * yz - yy * xz)) / det);
+      let perp = 0, far = 0;
+      for (const o of obs) {
+        const v = X.clone().sub(o.c), t = v.dot(o.d);
+        if (t < 0.3 || t > 25) return null;
+        perp += v.sub(o.d.clone().multiplyScalar(t)).length();
+        far = Math.max(far, t);
+      }
+      perp /= obs.length;
+      if (perp > 0.03 * far + 0.03) return null;
+      return X;
+    }
+
+    function addStructureObservation(a, camPos, q, floorY) {
+      if (a.structDone) return;
+      const last = a.obs && a.obs[a.obs.length - 1];
+      if (last && camPos.distanceTo(last.c) < 0.12) return;
+      const d = pixelRay(a.u, a.v, q);
+      a.obs = a.obs || [];
+      a.obs.push({ c: camPos.clone(), d });
+      if (a.obs.length > 8) a.obs.splice(1, 1);
+      if (a.obs.length < 3) return;
+      const cosAng = a.obs[0].d.dot(a.obs[a.obs.length - 1].d);
+      if (cosAng > Math.cos(THREE.MathUtils.degToRad(3.0))) return;
+      const X = triangulateTrack(a.obs);
+      if (!X) return;
+      a.structDone = true;
+      a.isTriangulated = true;
+      if (X.y < floorY + 0.1) return; // 床の点は別処理で登録済み
+      const key = `${Math.round(X.x / 0.08)},${Math.round(X.y / 0.08)},${Math.round(X.z / 0.08)}`;
+      if (vo.voxels.has(key) || state.triangulatedMapPoints.length >= MAX_MAP_POINTS) return;
+      vo.voxels.add(key);
+      state.triangulatedMapPoints.push({ position: X, color: { ...a.color } });
+    }
+
     function runVisualInertialOdometry(frameData, dt) {
       if (state.yawCalibrationQuat === null) {
         setStatus('「追跡開始」をタップしてセンサーを許可', 'bg-amber-500');
@@ -1501,7 +1553,7 @@
       if (!still && !tooFast) {
         const obs = [];
         for (const a of alive) {
-          const f = a.worldPos && floorOffset(a.u, a.v, q, height);
+          const f = !a.notFloor && a.worldPos && floorOffset(a.u, a.v, q, height);
           if (!f) continue;
           const tol = Math.max(0.03, 2.5 * f.t * f.t / (FOCAL_PX * height));
           obs.push({ a, x: a.worldPos.x - f.x, z: a.worldPos.z - f.z, tol, w: 1 / (f.t * f.t) });
@@ -1543,7 +1595,15 @@
       applySteps();
 
       // 3. 外れ点の削除と特徴点の補充（床より上の点は位置計算に使わない）
-      state.activeAnchors = alive.filter(a => a.bad < 3);
+      for (const a of alive) {
+        if (a.bad >= 3) { a.notFloor = true; a.worldPos = null; a.bad = 0; }
+      }
+      state.activeAnchors = alive;
+      // 壁や物の3D点を作る（位置計算には使わない）
+      if (!tooFast && !still) {
+        const camPos = new THREE.Vector3(state.pose.x, state.pose.y, state.pose.z);
+        for (const a of state.activeAnchors) addStructureObservation(a, camPos, q, -baseHeight);
+      }
       const place = a => {
         const f = floorOffset(a.u, a.v, q, height);
         a.worldPos = f ? new THREE.Vector3(state.pose.x + f.x, -baseHeight, state.pose.z + f.z) : null;
@@ -1551,11 +1611,11 @@
       };
       state.activeAnchors.forEach(a => {
         // 高速回転中や視線が水平に近づいた点は置き直す
-        if (tooFast || reseed || !a.worldPos || !floorOffset(a.u, a.v, q, height)) { place(a); a.bad = 0; }
+        if (!a.notFloor && (tooFast || reseed || !a.worldPos || !floorOffset(a.u, a.v, q, height))) { place(a); a.bad = 0; }
       });
-      if (state.activeAnchors.length < 45) {
+      if (state.activeAnchors.length < 60) {
         for (const c of extractColorEdgeCorners(data)) {
-          if (state.activeAnchors.length >= 70) break;
+          if (state.activeAnchors.length >= 90) break;
           if (state.activeAnchors.some(a => Math.hypot(a.u - c.u, a.v - c.v) < 10)) continue;
           const a = { id: state.nextAnchorId++, u: c.u, v: c.v, trail: [{ u: c.u, v: c.v }], age: 0, bad: 0,
             residualPx: 0, isTriangulated: false, isLidarMetric: false, color: { r: c.r, g: c.g, b: c.b } };

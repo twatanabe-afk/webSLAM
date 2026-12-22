@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>GPS-less Visual-Inertial + LiDAR Hybrid SLAM (v2026.12.22-1710)</title>
+  <title>GPS-less Visual-Inertial + LiDAR Hybrid SLAM (v2026.12.22-1743)</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Three.js for 3D Spatial Rendering -->
@@ -78,7 +78,7 @@
         <div id="status-indicator" class="w-2.5 h-2.5 rounded-full bg-amber-500 status-pulse shrink-0"></div>
         <span class="text-[11px] font-bold tracking-wider uppercase text-sky-400 truncate">Hybrid SLAM</span>
         <span id="app-build-ver" class="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-cyan-950 text-cyan-300 border border-cyan-400/50 shrink-0">
-          v2026.12.22-1710
+          v2026.12.22-1743
         </span>
       </div>
       <div class="flex items-center space-x-1.5 shrink-0">
@@ -322,9 +322,9 @@
      * - Metric LiDAR depth anchor initialization (0.3m - 5.5m effective range, 1.45x PnP weight, auto floor Y)
      * - Pure-Rotation / Zero-Velocity Update (ZUPT) constraint eliminating backward (+Z) drift
      * - Three-Mode Navigation ('camera', '3d', '2d') & 2400x2400 Top-Down Nadir Orthomosaic Export
-     * Version: v2026.12.22-1710
+     * Version: v2026.12.22-1743
      */
-    const APP_BUILD_VERSION = "v2026.12.22-1710";
+    const APP_BUILD_VERSION = "v2026.12.22-1743";
 
     // Pinhole Camera Intrinsics (iPhone Rear Wide ~68 deg horizontal FOV)
     let PROC_WIDTH = 320;
@@ -339,7 +339,7 @@
     const OUTDOOR_INITIAL_PRIOR = 4.5;
     const LIDAR_MIN_RANGE_M = 0.30;
     const LIDAR_MAX_RANGE_M = 5.50;
-    const MAX_MAP_POINTS = 8000;
+    const MAX_MAP_POINTS = 60000;
 
     // Keyframe Capture Buffer (640x480 base aspect) for Nadir-Weighted Orthophoto Reconstruction
     const ORTHO_KF_W = 960;
@@ -422,7 +422,7 @@
       orthoKeyframes: [],
 
       // Visualization Settings
-      pointSize: 0.14
+      pointSize: 0.055
     };
 
     // --- DOM References ---
@@ -494,7 +494,8 @@
     let scene, camera3D, renderer3D, gridHelper3D, groundOrthoMesh3D;
     let trajectoryMeshGroup, pillarsGroup;
     let startMarkerMesh, currentMarkerMesh;
-    let pointCloudParticles, pointCloudGeometry;
+    let pointCloudParticles, pointCloudGeometry, cloudBuf = null;
+    const SHOW_FLOOR_PHOTO = false; // 床の平面写真は表示しない
     let cameraAvatarGroup, levelHorizonRingMesh;
 
     // 3D Orbit Camera Parameters
@@ -1072,7 +1073,7 @@
       };
 
       state.orthoKeyframes.push(kfObj);
-      stampFrameOntoLiveGroundOrtho(kfObj);
+      if (SHOW_FLOOR_PHOTO) stampFrameOntoLiveGroundOrtho(kfObj);
 
       if (state.orthoKeyframes.length > MAX_ORTHO_KEYFRAMES) {
         let worstIdx = 0;
@@ -1298,7 +1299,7 @@
     const STRIDE_M = 0.65;
     const vo = {};
     function resetVO() {
-      Object.assign(vo, { voxels: new Set(), prevPyr: null, prevQuat: null, lastVideoTime: -1, processedAt: 0, fails: 0, tracked: 0, error: null, visualSinceStep: 0, lastTraj: null });
+      Object.assign(vo, { dense: [], curPyr: null, fillAt: 0, voxels: new Set(), prevPyr: null, prevQuat: null, lastVideoTime: -1, processedAt: 0, fails: 0, tracked: 0, error: null, visualSinceStep: 0, lastTraj: null });
     }
     resetVO();
     const imu = { g: 9.8, dyn: 0, energy: 1, armed: true, lastPeak: 0, pending: 0, steps: 0, hasData: false };
@@ -1371,14 +1372,14 @@
       return (d[i] * (1 - fx) + d[i + 1] * fx) * (1 - fy) + (d[i + img.w] * (1 - fx) + d[i + img.w + 1] * fx) * fy;
     }
 
-    function lkTrack(P, C, x, y, gx, gy) {
+    function lkTrack(P, C, x, y, gx, gy, half = 4) {
       let dx = (gx - x) / 4, dy = (gy - y) / 4;
-      const T = new Float32Array(81), Ix = new Float32Array(81), Iy = new Float32Array(81);
+      const T = new Float32Array((2 * half + 1) ** 2), Ix = new Float32Array((2 * half + 1) ** 2), Iy = new Float32Array((2 * half + 1) ** 2);
       for (let l = 2; l >= 0; l--) {
         const I = P[l], J = C[l], px = x / (1 << l), py = y / (1 << l);
         let a = 0, b = 0, c = 0, k = 0;
-        for (let j = -4; j <= 4; j++) {
-          for (let i = -4; i <= 4; i++, k++) {
+        for (let j = -half; j <= half; j++) {
+          for (let i = -half; i <= half; i++, k++) {
             T[k] = bilinear(I, px + i, py + j);
             Ix[k] = (bilinear(I, px + i + 1, py + j) - bilinear(I, px + i - 1, py + j)) * 0.5;
             Iy[k] = (bilinear(I, px + i, py + j + 1) - bilinear(I, px + i, py + j - 1)) * 0.5;
@@ -1390,8 +1391,8 @@
           for (let it = 0; it < 10; it++) {
             let ex = 0, ey = 0;
             k = 0;
-            for (let j = -4; j <= 4; j++) {
-              for (let i = -4; i <= 4; i++, k++) {
+            for (let j = -half; j <= half; j++) {
+              for (let i = -half; i <= half; i++, k++) {
                 const e = T[k] - bilinear(J, px + dx + i, py + dy + j);
                 ex += e * Ix[k]; ey += e * Iy[k];
               }
@@ -1482,6 +1483,14 @@
       return X;
     }
 
+    function addMapPoint(X, color, cell, fill) {
+      const key = `${fill ? 'f' : 'm'}${Math.round(X.x / cell)},${Math.round(X.y / cell)},${Math.round(X.z / cell)}`;
+      if (vo.voxels.has(key) || state.triangulatedMapPoints.length >= MAX_MAP_POINTS) return false;
+      vo.voxels.add(key);
+      state.triangulatedMapPoints.push({ position: X, color: { ...color }, fill: !!fill });
+      return true;
+    }
+
     function addStructureObservation(a, camPos, q, floorY) {
       if (a.structDone) return;
       const last = a.obs && a.obs[a.obs.length - 1];
@@ -1497,11 +1506,99 @@
       if (!X) return;
       a.structDone = true;
       a.isTriangulated = true;
-      if (X.y < floorY + 0.1) return; // 床の点は別処理で登録済み
-      const key = `${Math.round(X.x / 0.08)},${Math.round(X.y / 0.08)},${Math.round(X.z / 0.08)}`;
-      if (vo.voxels.has(key) || state.triangulatedMapPoints.length >= MAX_MAP_POINTS) return;
-      vo.voxels.add(key);
-      state.triangulatedMapPoints.push({ position: X, color: { ...a.color } });
+      if (Math.abs(X.y - floorY) < 0.08) X.y = floorY; // 床面に吸着
+      addMapPoint(X, a.color, 0.04, false);
+    }
+
+    // ---- 高密度追跡: 角でなくても質感のある点を大量に追跡する ----
+    function trackSet(list, q) {
+      const out = [];
+      if (!vo.prevPyr || vo.prevPyr[0].w !== PROC_WIDTH) return out;
+      const invQ = q.clone().invert();
+      for (const a of list) {
+        const r = pixelRay(a.u, a.v, vo.prevQuat).applyQuaternion(invQ);
+        if (r.z > -0.2) continue;
+        const gu = CX + FOCAL_PX * r.x / -r.z, gv = CY - FOCAL_PX * r.y / -r.z;
+        const f = lkTrack(vo.prevPyr, vo.curPyr, a.u, a.v, gu, gv, 3);
+        if (!f) continue;
+        const back = lkTrack(vo.curPyr, vo.prevPyr, f.u, f.v, f.u + a.u - gu, f.v + a.v - gv, 3);
+        if (!back || Math.hypot(back.u - a.u, back.v - a.v) > 0.8) continue;
+        a.u = f.u; a.v = f.v; a.age++;
+        out.push(a);
+      }
+      return out;
+    }
+
+    function seedDense(gray, data) {
+      const W = PROC_WIDTH, H = PROC_HEIGHT, cs = 6, cw = Math.ceil(W / cs);
+      const occ = new Uint8Array(cw * Math.ceil(H / cs));
+      for (const a of [...state.activeAnchors, ...vo.dense]) occ[((a.v / cs) | 0) * cw + ((a.u / cs) | 0)] = 1;
+      const cand = [];
+      for (let y = 10; y < H - 10; y += 6) {
+        for (let x = 10; x < W - 10; x += 6) {
+          if (occ[((y / cs) | 0) * cw + ((x / cs) | 0)]) continue;
+          let a = 0, b = 0, c = 0;
+          for (let j = -2; j <= 2; j++) {
+            for (let i = -2; i <= 2; i++) {
+              const k = (y + j) * W + x + i;
+              const gx = gray[k + 1] - gray[k - 1], gy = gray[k + W] - gray[k - W];
+              a += gx * gx; b += gx * gy; c += gy * gy;
+            }
+          }
+          const lam = (a + c) / 2 - Math.sqrt(((a - c) / 2) ** 2 + b * b); // 最小固有値
+          if (lam > 400) cand.push({ x, y, lam });
+        }
+      }
+      cand.sort((p, q) => q.lam - p.lam);
+      for (const c of cand.slice(0, 50)) {
+        if (vo.dense.length >= 380) break;
+        const i = (c.y * W + c.x) * 4;
+        vo.dense.push({ u: c.x, v: c.y, age: 0, color: { r: data[i] / 255, g: data[i + 1] / 255, b: data[i + 2] / 255 } });
+      }
+    }
+
+    // ---- 隙間埋め: 周囲の3D点の奥行きを補間し、カメラ画像の色で点を足す ----
+    function fillGaps(data, q, camPos) {
+      const pts = state.triangulatedMapPoints, W = PROC_WIDTH, H = PROC_HEIGHT, cs = 8;
+      const cw = Math.ceil(W / cs), ch = Math.ceil(H / cs), grid = new Array(cw * ch);
+      const m = new THREE.Matrix4().makeRotationFromQuaternion(q).transpose().elements;
+      for (let i = 0; i < pts.length; i++) {
+        const P = pts[i];
+        if (P.fill) continue;
+        const dx = P.position.x - camPos.x, dy = P.position.y - camPos.y, dz = P.position.z - camPos.z;
+        const vz = m[2] * dx + m[6] * dy + m[10] * dz;
+        if (vz > -0.4 || vz < -12) continue;
+        const u = CX + FOCAL_PX * (m[0] * dx + m[4] * dy + m[8] * dz) / -vz;
+        const v = CY - FOCAL_PX * (m[1] * dx + m[5] * dy + m[9] * dz) / -vz;
+        if (u < 0 || v < 0 || u >= W || v >= H) continue;
+        const g = ((v / cs) | 0) * cw + ((u / cs) | 0);
+        (grid[g] || (grid[g] = [])).push(u, v, -vz);
+      }
+      let added = 0;
+      for (let y = 6; y < H - 6; y += 4) {
+        for (let x = 6; x < W - 6; x += 4) {
+          const gx = (x / cs) | 0, gy = (y / cs) | 0;
+          let n = 0, dmin = 1e9, dmax = 0, sw = 0, sd = 0, near = 1e9;
+          for (let j = -1; j <= 1; j++) {
+            for (let i = -1; i <= 1; i++) {
+              const cell = grid[(gy + j) * cw + gx + i];
+              if (!cell || gx + i < 0 || gx + i >= cw || gy + j < 0 || gy + j >= ch) continue;
+              for (let k = 0; k < cell.length; k += 3) {
+                const dist = Math.hypot(cell[k] - x, cell[k + 1] - y);
+                if (dist > 18) continue;
+                n++; near = Math.min(near, dist);
+                dmin = Math.min(dmin, cell[k + 2]); dmax = Math.max(dmax, cell[k + 2]);
+                const w = 1 / (dist * dist + 4); sw += w; sd += w * cell[k + 2];
+              }
+            }
+          }
+          if (n < 3 || dmax / dmin > 1.15 || near < 2.5) continue; // 奥行きが段差の所は埋めない
+          const depth = sd / sw, i4 = (y * W + x) * 4;
+          const X = new THREE.Vector3((x - CX) / FOCAL_PX, -(y - CY) / FOCAL_PX, -1).multiplyScalar(depth).applyQuaternion(q).add(camPos);
+          if (addMapPoint(X, { r: data[i4] / 255, g: data[i4 + 1] / 255, b: data[i4 + 2] / 255 }, 0.05, true)) added++;
+          if (added > 1500) return;
+        }
+      }
     }
 
     function runVisualInertialOdometry(frameData, dt) {
@@ -1515,6 +1612,7 @@
         gray[p] = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
       }
       const pyr = buildPyramid(gray, PROC_WIDTH, PROC_HEIGHT);
+      vo.curPyr = pyr;
       const q = state.avatarQuaternion.clone();
       const rate = vo.prevQuat ? THREE.MathUtils.radToDeg(vo.prevQuat.angleTo(q)) / dt : 0;
       state.angularVelocityDegPerSec = state.angularVelocityDegPerSec * 0.5 + rate * 0.5;
@@ -1544,6 +1642,8 @@
           alive.push(a);
         }
       }
+
+      vo.dense = trackSet(vo.dense, q).filter(a => !a.structDone);
 
       // 2. 位置推定
       const flows = alive.map(a => { const t = a.trail; return t.length > 1 ? Math.hypot(a.u - t[t.length - 2].u, a.v - t[t.length - 2].v) : 0; }).sort((x, y) => x - y);
@@ -1579,10 +1679,7 @@
               o.a.bad = err > o.tol * 1.5 ? o.a.bad + 1 : 0;
               o.a.residualPx = err / o.tol * 2.5;
               o.a.isTriangulated = err < o.tol;
-              if (o.a.isTriangulated && o.a.age === 15 && state.triangulatedMapPoints.length < MAX_MAP_POINTS &&
-                  !state.triangulatedMapPoints.some(p => p.position.distanceTo(o.a.worldPos) < 0.15)) {
-                state.triangulatedMapPoints.push({ position: o.a.worldPos.clone(), color: { ...o.a.color } });
-              }
+              if (o.a.isTriangulated && o.a.age === 15) addMapPoint(o.a.worldPos.clone(), o.a.color, 0.04, false);
             }
           }
         }
@@ -1603,6 +1700,12 @@
       if (!tooFast && !still) {
         const camPos = new THREE.Vector3(state.pose.x, state.pose.y, state.pose.z);
         for (const a of state.activeAnchors) addStructureObservation(a, camPos, q, -baseHeight);
+        for (const a of vo.dense) addStructureObservation(a, camPos, q, -baseHeight);
+        const t = performance.now();
+        if (t - vo.fillAt > 700 && state.triangulatedMapPoints.length > 30) {
+          vo.fillAt = t;
+          fillGaps(data, q, camPos);
+        }
       }
       const place = a => {
         const f = floorOffset(a.u, a.v, q, height);
@@ -1624,6 +1727,7 @@
           state.activeAnchors.push(a);
         }
       }
+      if (!tooFast) seedDense(gray, data);
       state.activeAnchors.forEach(a => { a.projU = a.u; a.projV = a.v; });
       vo.prevPyr = pyr;
       vo.prevQuat = q;
@@ -1752,6 +1856,7 @@
       });
       groundOrthoMesh3D = new THREE.Mesh(groundPlaneGeo, groundPlaneMat);
       groundOrthoMesh3D.position.y = state.groundPlaneY + 0.005;
+      groundOrthoMesh3D.visible = SHOW_FLOOR_PHOTO;
       scene.add(groundOrthoMesh3D);
 
       gridHelper3D = new THREE.GridHelper(100, 20, 0x38bdf8, 0x1e293b);
@@ -1829,7 +1934,12 @@
         opacity: 0.95,
         sizeAttenuation: true
       });
+      cloudBuf = { pos: new Float32Array((MAX_MAP_POINTS + 200) * 3), col: new Float32Array((MAX_MAP_POINTS + 200) * 3), copied: 0 };
+      pointCloudGeometry.setAttribute('position', new THREE.BufferAttribute(cloudBuf.pos, 3).setUsage(THREE.DynamicDrawUsage));
+      pointCloudGeometry.setAttribute('color', new THREE.BufferAttribute(cloudBuf.col, 3).setUsage(THREE.DynamicDrawUsage));
+      pointCloudGeometry.setDrawRange(0, 0);
       pointCloudParticles = new THREE.Points(pointCloudGeometry, pointMat);
+      pointCloudParticles.frustumCulled = false;
       scene.add(pointCloudParticles);
     }
 
@@ -1897,36 +2007,22 @@
       }
 
       const floorAnchors = state.activeAnchors.filter(a => a.worldPos);
-      const totalPts = state.triangulatedMapPoints.length + floorAnchors.length;
-      if (totalPts > 0) {
-        const positions = new Float32Array(totalPts * 3);
-        const colors = new Float32Array(totalPts * 3);
-        let idx = 0;
-
-        for (let mp of state.triangulatedMapPoints) {
-          positions[idx * 3] = mp.position.x;
-          positions[idx * 3 + 1] = mp.position.y;
-          positions[idx * 3 + 2] = mp.position.z;
-          colors[idx * 3] = mp.color.r;
-          colors[idx * 3 + 1] = mp.color.g;
-          colors[idx * 3 + 2] = mp.color.b;
-          idx++;
-        }
-
-        for (let a of floorAnchors) {
-          positions[idx * 3] = a.worldPos.x;
-          positions[idx * 3 + 1] = a.worldPos.y;
-          positions[idx * 3 + 2] = a.worldPos.z;
-          colors[idx * 3] = a.color.r;
-          colors[idx * 3 + 1] = a.color.g;
-          colors[idx * 3 + 2] = a.color.b;
-          idx++;
-        }
-
-        pointCloudGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-        pointCloudGeometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-        pointCloudGeometry.attributes.position.needsUpdate = true;
-        pointCloudGeometry.attributes.color.needsUpdate = true;
+      const mapPts = state.triangulatedMapPoints;
+      if (mapPts.length < cloudBuf.copied) cloudBuf.copied = 0;
+      const from = cloudBuf.copied;
+      const put = (i, p, c) => {
+        cloudBuf.pos[i * 3] = p.x; cloudBuf.pos[i * 3 + 1] = p.y; cloudBuf.pos[i * 3 + 2] = p.z;
+        cloudBuf.col[i * 3] = c.r; cloudBuf.col[i * 3 + 1] = c.g; cloudBuf.col[i * 3 + 2] = c.b;
+      };
+      for (let i = from; i < mapPts.length; i++) put(i, mapPts[i].position, mapPts[i].color);
+      cloudBuf.copied = mapPts.length;
+      let n = mapPts.length;
+      for (const a of floorAnchors) put(n++, a.worldPos, a.color);
+      pointCloudGeometry.setDrawRange(0, n);
+      for (const k of ['position', 'color']) {
+        const at = pointCloudGeometry.attributes[k];
+        at.updateRange = { offset: from * 3, count: (n - from) * 3 };
+        at.needsUpdate = true;
       }
 
       const tx = state.pose.x;
@@ -2162,7 +2258,7 @@
       }
 
       if (chkExportPoints.checked && state.triangulatedMapPoints.length > 0) {
-        const ptRadius = Math.max(3, Math.min(7.5, pxPerMeter * 0.065));
+        const ptRadius = Math.max(1.6, Math.min(4, pxPerMeter * 0.03));
         for (let mp of state.triangulatedMapPoints) {
           const mx = worldToMapX(mp.position.x);
           const my = worldToMapY(mp.position.z);

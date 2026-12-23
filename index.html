@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>GPS-less Visual-Inertial + LiDAR Hybrid SLAM (v2026.12.23-1037)</title>
+  <title>GPS-less Visual-Inertial + LiDAR Hybrid SLAM (v2026.12.23-1054)</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Three.js for 3D Spatial Rendering -->
@@ -78,7 +78,7 @@
         <div id="status-indicator" class="w-2.5 h-2.5 rounded-full bg-amber-500 status-pulse shrink-0"></div>
         <span class="text-[11px] font-bold tracking-wider uppercase text-sky-400 truncate">Hybrid SLAM</span>
         <span id="app-build-ver" class="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-cyan-950 text-cyan-300 border border-cyan-400/50 shrink-0">
-          v2026.12.23-1037
+          v2026.12.23-1054
         </span>
       </div>
       <div class="flex items-center space-x-1.5 shrink-0">
@@ -206,9 +206,9 @@
           <span class="text-[10px] font-bold text-cyan-300 whitespace-nowrap">
             <i class="fa-solid fa-ruler-vertical mr-1"></i>床面高さ: <strong id="label-ground-height" class="text-white font-mono">-1.25m</strong>
           </span>
-          <input id="slider-ground-height" type="range" min="-2.50" max="-0.30" step="0.05" value="-1.25" class="flex-1 accent-cyan-400 h-1.5 bg-slate-700 rounded-lg cursor-pointer">
+          <input id="slider-ground-height" type="range" min="-2.50" max="-0.10" step="0.01" value="-1.25" class="flex-1 accent-cyan-400 h-1.5 bg-slate-700 rounded-lg cursor-pointer">
           <button id="btn-auto-ground-height" class="px-2 py-0.5 rounded-lg bg-cyan-500/20 border border-cyan-400/40 text-[9px] font-bold text-cyan-200 shrink-0 active:scale-95">
-            自動
+            距離補正
           </button>
         </div>
 
@@ -325,9 +325,9 @@
      * - Metric LiDAR depth anchor initialization (0.3m - 5.5m effective range, 1.45x PnP weight, auto floor Y)
      * - Pure-Rotation / Zero-Velocity Update (ZUPT) constraint eliminating backward (+Z) drift
      * - Three-Mode Navigation ('camera', '3d', '2d') & 2400x2400 Top-Down Nadir Orthomosaic Export
-     * Version: v2026.12.23-1037
+     * Version: v2026.12.23-1054
      */
-    const APP_BUILD_VERSION = "v2026.12.23-1037";
+    const APP_BUILD_VERSION = "v2026.12.23-1054";
 
     // Pinhole Camera Intrinsics (iPhone Rear Wide ~68 deg horizontal FOV)
     let PROC_WIDTH = 320;
@@ -778,16 +778,24 @@
       });
 
       sliderGroundHeight.addEventListener('input', (e) => {
-        state.groundPlaneY = parseFloat(e.target.value);
-        labelGroundHeight.textContent = `${state.groundPlaneY.toFixed(2)}m`;
-        if (gridHelper3D) gridHelper3D.position.y = state.groundPlaneY;
-        if (groundOrthoMesh3D) groundOrthoMesh3D.position.y = state.groundPlaneY + 0.005;
+        labelGroundHeight.textContent = `${parseFloat(e.target.value).toFixed(2)}m`;
       });
-      sliderGroundHeight.addEventListener('change', triggerOrthomosaicReconstruction);
+      // 離したときに、既存の軌跡・点群も含めて拡縮する
+      sliderGroundHeight.addEventListener('change', (e) => {
+        const next = parseFloat(e.target.value);
+        rescaleWorld(next / state.groundPlaneY);
+        state.groundPlaneY = next;
+        setStatus(`床面高さを ${(-next).toFixed(2)}m に変更`, 'bg-sky-500');
+      });
 
+      // 実際に動かした距離を入力して、距離の基準を合わせる
       btnAutoGroundHeight.addEventListener('click', () => {
-        estimateGroundHeightFromPointCloud();
-        triggerOrthomosaicReconstruction();
+        if (state.totalDistance < 0.1) { alert('先に動かして、距離を表示させてください'); return; }
+        const v = prompt(`実際に動かした距離(m)を入力\n(現在の表示: ${state.totalDistance.toFixed(2)}m)`);
+        const actual = v ? parseFloat(v.replace(',', '.')) : NaN;
+        if (!(actual > 0)) return;
+        rescaleWorld(actual / state.totalDistance);
+        setStatus(`距離を補正しました (床面高さ ${(-state.groundPlaneY).toFixed(2)}m)`, 'bg-sky-500');
       });
 
       chkExportPhoto.addEventListener('change', triggerOrthomosaicReconstruction);
@@ -1266,7 +1274,7 @@
     const STRIDE_M = 0.65;
     const vo = {};
     function resetVO() {
-      Object.assign(vo, { dense: [], curPyr: null, fillAt: 0, voxels: new Set(), prevPyr: null, prevQuat: null, lastVideoTime: -1, processedAt: 0, fails: 0, tracked: 0, error: null, visualSinceStep: 0, lastTraj: null });
+      Object.assign(vo, { lastVisualOk: 0, dense: [], curPyr: null, fillAt: 0, voxels: new Set(), prevPyr: null, prevQuat: null, lastVideoTime: -1, processedAt: 0, fails: 0, tracked: 0, error: null, visualSinceStep: 0, lastTraj: null });
     }
     resetVO();
     const imu = { g: 9.8, dyn: 0, energy: 1, armed: true, lastPeak: 0, pending: 0, steps: 0, hasData: false };
@@ -1302,11 +1310,29 @@
       return v.normalize();
     }
 
+    // 距離の基準(床までの高さ)を変えたとき、既存の軌跡・点群も同じ倍率で拡縮する
+    function rescaleWorld(f) {
+      if (!isFinite(f) || f < 0.05 || f > 20) return;
+      const P = state.pose;
+      P.x *= f; P.y *= f; P.z *= f;
+      state.totalDistance *= f;
+      for (const t of state.trajectory3D) { t.x *= f; t.y *= f; t.z *= f; }
+      for (const m of state.triangulatedMapPoints) { m.position.multiplyScalar(f); m.radius = Math.min(0.15, m.radius * f); }
+      state.groundPlaneY *= f;
+      sliderGroundHeight.value = state.groundPlaneY.toFixed(2);
+      labelGroundHeight.textContent = `${state.groundPlaneY.toFixed(2)}m`;
+      if (gridHelper3D) gridHelper3D.position.y = state.groundPlaneY;
+      if (vo.lastTraj) { vo.lastTraj.x *= f; vo.lastTraj.y *= f; vo.lastTraj.z *= f; }
+      state.activeAnchors = []; vo.dense = []; vo.prevPyr = null; vo.voxels = new Set();
+      vo.visualSinceStep = 0;
+      if (cloudBuf) cloudBuf.copied = 0;
+    }
+
     function applySteps() {
       while (imu.steps > 0) {
         imu.steps--;
         // カメラで移動を測れていた分は二重に加算しない
-        if (vo.visualSinceStep < 0.25) {
+        if (performance.now() - vo.lastVisualOk > 1000) {
           const d = headingVector().multiplyScalar(STRIDE_M - vo.visualSinceStep);
           state.pose.x += d.x;
           state.pose.z += d.z;
@@ -1588,8 +1614,8 @@
       state.pose.yaw = THREE.MathUtils.radToDeg(e.y);
       state.pose.roll = THREE.MathUtils.radToDeg(e.z);
       // 床からの高さ = 開始時の高さ(スライダー値) + 推定した上下移動
-      const baseHeight = Math.max(0.3, -state.groundPlaneY);
-      let height = Math.max(0.25, baseHeight + state.pose.y);
+      const baseHeight = Math.max(0.08, -state.groundPlaneY);
+      let height = Math.max(0.06, baseHeight + state.pose.y);
 
       // 1. 追跡（ジャイロで移動先を予測し、往復追跡で誤対応を除去）
       const alive = [];
@@ -1622,7 +1648,7 @@
         for (const a of alive) {
           const f = !a.notFloor && a.worldPos && floorOffset(a.u, a.v, q, height);
           if (!f) continue;
-          const tol = Math.max(0.03, 2.5 * f.t * f.t / (FOCAL_PX * height));
+          const tol = Math.max(0.01 + 0.015 * height, 2.5 * f.t * f.t / (FOCAL_PX * height));
           obs.push({ a, x: a.worldPos.x - f.x, z: a.worldPos.z - f.z, tol, w: 1 / (f.t * f.t) });
         }
         const sol = solveFloorPosition(obs, { x: state.pose.x, z: state.pose.z }, height);
@@ -1633,12 +1659,13 @@
             state.pose.z = sol.z;
             vo.visualSinceStep += moved;
             tracked = sol.count;
+            vo.lastVisualOk = performance.now();
             const h = solveHeight(obs.filter(o => Math.hypot(o.x - sol.x, o.z - sol.z) < o.tol), height);
             if (h) {
               let next = height + (h.height - height) * 0.25;
               // 歩行中は持つ高さがほぼ一定なので、開始時の高さへ緩やかに戻す
               if (performance.now() - imu.lastPeak < 1200) next += (baseHeight - next) * 0.05;
-              height = Math.max(0.25, Math.min(2.3, next));
+              height = Math.max(0.06, Math.min(2.3, next));
               state.pose.y = height - baseHeight;
             }
             for (const o of obs) {

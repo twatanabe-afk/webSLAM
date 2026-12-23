@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>GPS-less Visual-Inertial + LiDAR Hybrid SLAM (v2026.12.22-1743)</title>
+  <title>GPS-less Visual-Inertial + LiDAR Hybrid SLAM (v2026.12.23-1037)</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Three.js for 3D Spatial Rendering -->
@@ -78,7 +78,7 @@
         <div id="status-indicator" class="w-2.5 h-2.5 rounded-full bg-amber-500 status-pulse shrink-0"></div>
         <span class="text-[11px] font-bold tracking-wider uppercase text-sky-400 truncate">Hybrid SLAM</span>
         <span id="app-build-ver" class="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-cyan-950 text-cyan-300 border border-cyan-400/50 shrink-0">
-          v2026.12.22-1743
+          v2026.12.23-1037
         </span>
       </div>
       <div class="flex items-center space-x-1.5 shrink-0">
@@ -131,7 +131,7 @@
         </div>
         <div class="px-3 py-1 rounded-full text-[10px] font-mono bg-black/75 backdrop-blur-md border border-sky-400/40 text-sky-200 w-max flex items-center gap-1.5 shadow-lg">
           <i class="fa-solid fa-images text-sky-400"></i>
-          <span>オルソ撮影コマ: <strong id="cam-stat-kf" class="text-white">0</strong> 枚 (<strong id="cam-stat-nadir" class="text-amber-300">真下度 0%</strong>)</span>
+          <span>3D点群: <strong id="cam-stat-kf" class="text-white">0</strong> 点</span><strong id="cam-stat-nadir" class="hidden"></strong>
         </div>
         <div id="zupt-lock-pill" class="px-3 py-1 rounded-full text-[10px] font-mono bg-indigo-950/85 backdrop-blur-md border border-indigo-400/50 text-indigo-200 w-max flex items-center gap-1.5 shadow-lg">
           <i class="fa-solid fa-compass text-indigo-400"></i>
@@ -147,7 +147,7 @@
       <!-- Downward Tilt Guidance Banner -->
       <div id="nadir-hint-banner" class="hidden absolute bottom-48 left-1/2 -translate-x-1/2 z-30 pointer-events-none px-3.5 py-1.5 rounded-full bg-amber-950/90 border border-amber-400/50 text-amber-200 text-[10px] font-bold shadow-xl whitespace-nowrap flex items-center gap-1.5">
         <i class="fa-solid fa-arrow-down text-amber-400 animate-bounce"></i>
-        <span>床・地面を少し見下ろすと鮮明な2Dオルソ写真が撮れます</span>
+        <span>床が映るように少し見下ろすと、位置を精度よく追跡できます</span>
       </div>
 
       <!-- Subtle Optical Center Guide -->
@@ -167,6 +167,9 @@
         <span class="text-[10px] font-medium text-slate-200 bg-black/75 px-3 py-1 rounded-full backdrop-blur-md border border-white/10 w-max">
           <i class="fa-solid fa-hand-pointer text-sky-400 mr-1"></i> ドラッグで回転 / 2本指ズーム (1マス=5m)
         </span>
+        <button id="btn-splat" class="pointer-events-auto text-[10px] font-bold text-slate-100 bg-sky-600/80 px-3 py-1 rounded-full border border-white/10 w-max">
+          <i class="fa-solid fa-circle-nodes mr-1"></i> スプラット表示: ON
+        </button>
         <div class="flex items-center space-x-2 text-[9px] bg-black/70 px-2.5 py-1 rounded-full border border-white/10 w-max">
           <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-400 inline-block"></span>開始</span>
           <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-500 inline-block"></span>現在地</span>
@@ -175,25 +178,25 @@
       </div>
     </div>
 
-    <!-- 3. DEDICATED 2D TOP-DOWN ORTHOMOSAIC VIEWER & PNG EXPORT VIEWPORT -->
+    <!-- 3. DEDICATED 2D TOP-DOWN LIVE 2D MAP VIEWER & PNG EXPORT VIEWPORT -->
     <div id="ortho-2d-viewport" class="absolute inset-0 w-full h-full z-0 opacity-0 pointer-events-none transition-opacity duration-300 bg-slate-950 flex flex-col pt-28 pb-48 px-3.5">
       <div class="glass-panel flex-1 rounded-3xl border border-sky-400/35 p-3 flex flex-col justify-between shadow-2xl overflow-hidden">
         <!-- Top Info & Capture / Regenerate Actions -->
         <div class="flex items-center justify-between gap-1.5 pb-1.5 border-b border-white/10 shrink-0">
           <div class="min-w-0">
             <div class="text-xs font-bold text-white flex items-center gap-1.5">
-              <i class="fa-solid fa-satellite text-sky-400"></i> 真上オルソ写真 (2400×2400)
+              <i class="fa-solid fa-satellite text-sky-400"></i> リアルタイム2Dマップ (真上)
             </div>
             <div id="ortho-status-desc" class="text-[10px] text-slate-300 font-mono truncate">
-              撮影コマから真上視点を逆射影合成します
+              現在地を中心に表示
             </div>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
             <button id="btn-capture-now-ortho" class="px-2.5 py-1.5 rounded-xl bg-emerald-500/25 hover:bg-emerald-500/40 border border-emerald-400/50 text-emerald-100 text-[10px] font-bold flex items-center gap-1 active:scale-95 transition">
-              <i class="fa-solid fa-camera"></i> 現在フレーム追加
+              <i class="fa-solid fa-location-crosshairs"></i> 現在地追従
             </button>
             <button id="btn-rebuild-ortho" class="px-2.5 py-1.5 rounded-xl bg-indigo-500/30 hover:bg-indigo-500/45 border border-indigo-400/50 text-indigo-100 text-[10px] font-bold flex items-center gap-1 active:scale-95 transition">
-              <i class="fa-solid fa-arrows-rotate"></i> オルソ再生成
+              <i class="fa-solid fa-expand"></i> 全体表示
             </button>
           </div>
         </div>
@@ -211,10 +214,10 @@
 
         <!-- High-Resolution 2D Orthomosaic Canvas Preview -->
         <div class="relative flex-1 my-1.5 bg-slate-900/90 rounded-2xl border border-white/10 overflow-hidden flex items-center justify-center">
-          <canvas id="export-map-canvas" width="2400" height="2400" class="max-w-full max-h-full aspect-square object-contain"></canvas>
+          <canvas id="export-map-canvas" width="1200" height="1200" class="max-w-full max-h-full aspect-square object-contain"></canvas>
           <div id="ortho-rendering-badge" class="hidden absolute inset-0 bg-black/65 backdrop-blur-sm flex flex-col items-center justify-center text-sky-300 gap-2">
             <i class="fa-solid fa-spinner fa-spin text-2xl"></i>
-            <span class="text-xs font-bold">真上オルソ写真を合成中...</span>
+            <span class="text-xs font-bold">描画中...</span>
           </div>
         </div>
 
@@ -222,7 +225,7 @@
         <div class="space-y-1.5 shrink-0">
           <div class="grid grid-cols-3 gap-1.5 text-[11px]">
             <label class="glass-card py-1 px-2 rounded-xl flex items-center justify-between cursor-pointer">
-              <span class="text-slate-200 font-semibold">オルソ写真</span>
+              <span class="text-slate-200 font-semibold">視野</span>
               <input id="chk-export-photo" type="checkbox" checked class="w-4 h-4 accent-emerald-400 rounded">
             </label>
             <label class="glass-card py-1 px-2 rounded-xl flex items-center justify-between cursor-pointer">
@@ -236,7 +239,7 @@
           </div>
 
           <button id="btn-download-map-png" class="w-full py-2 rounded-2xl bg-sky-500 hover:bg-sky-400 text-white font-bold text-xs shadow-lg shadow-sky-500/30 active:scale-98 transition flex items-center justify-center gap-2">
-            <i class="fa-solid fa-download"></i> 真上2Dオルソ画像を保存 (PNG)
+            <i class="fa-solid fa-download"></i> 2Dマップ画像を保存 (PNG)
           </button>
         </div>
       </div>
@@ -322,9 +325,9 @@
      * - Metric LiDAR depth anchor initialization (0.3m - 5.5m effective range, 1.45x PnP weight, auto floor Y)
      * - Pure-Rotation / Zero-Velocity Update (ZUPT) constraint eliminating backward (+Z) drift
      * - Three-Mode Navigation ('camera', '3d', '2d') & 2400x2400 Top-Down Nadir Orthomosaic Export
-     * Version: v2026.12.22-1743
+     * Version: v2026.12.23-1037
      */
-    const APP_BUILD_VERSION = "v2026.12.22-1743";
+    const APP_BUILD_VERSION = "v2026.12.23-1037";
 
     // Pinhole Camera Intrinsics (iPhone Rear Wide ~68 deg horizontal FOV)
     let PROC_WIDTH = 320;
@@ -765,11 +768,14 @@
       });
 
       // 2D Orthomosaic Controls
-      btnCaptureNowOrtho.addEventListener('click', () => {
-        captureOrthoKeyframeNow(true);
-        triggerOrthomosaicReconstruction();
+      btnCaptureNowOrtho.addEventListener('click', () => { map2d.follow = true; syncMap2dButtons(); });
+      btnRebuildOrtho.addEventListener('click', () => { map2d.follow = false; syncMap2dButtons(); });
+      exportMapCanvas.addEventListener('click', () => {
+        if (!map2d.follow) return;
+        const spans = [5, 10, 20, 40];
+        map2d.span = spans[(spans.indexOf(map2d.span) + 1) % spans.length];
+        syncMap2dButtons();
       });
-      btnRebuildOrtho.addEventListener('click', triggerOrthomosaicReconstruction);
 
       sliderGroundHeight.addEventListener('input', (e) => {
         state.groundPlaneY = parseFloat(e.target.value);
@@ -900,10 +906,8 @@
       state.viewMode = mode;
       updateViewportLayout();
       if (mode === '2d') {
-        if (state.orthoKeyframes.length === 0 && videoElem && videoElem.readyState >= 2) {
-          captureOrthoKeyframeNow(true);
-        }
-        triggerOrthomosaicReconstruction();
+        map2d.at = 0;
+        syncMap2dButtons();
       }
     }
 
@@ -1091,51 +1095,10 @@
     }
 
     function maybeCaptureOrthoKeyframe(now) {
-      if (!videoElem || videoElem.readyState < 2) return;
-
-      const camQuat = getCameraEffectiveQuaternion();
-      const forwardDir = new THREE.Vector3(0, 0, -1).applyQuaternion(camQuat).normalize();
-      const nadirPct = Math.round(Math.max(0, -forwardDir.y) * 100);
-
-      if (camStatNadir) {
-        camStatNadir.textContent = `真下度 ${nadirPct}%`;
-      }
+      // カメラモードのヒント表示のみ（オルソ撮影は廃止）
       if (nadirHintBanner) {
-        if (state.viewMode === 'camera' && nadirPct < 25) {
-          nadirHintBanner.classList.remove('hidden');
-        } else {
-          nadirHintBanner.classList.add('hidden');
-        }
-      }
-
-      // Skip capturing when camera is pointed above horizon
-      if (forwardDir.y > 0.15) return;
-
-      // Avoid capturing blurred frames during rapid in-place chair rotation
-      if (state.angularVelocityDegPerSec > 45.0) return;
-
-      const tiltEuler = new THREE.Euler().setFromQuaternion(camQuat, 'YXZ');
-      const movedDist = Math.hypot(
-        state.pose.x - state.lastOrthoCapturePose.x,
-        state.pose.y - state.lastOrthoCapturePose.y,
-        state.pose.z - state.lastOrthoCapturePose.z
-      );
-      const turnedDeg = Math.abs(THREE.MathUtils.radToDeg(tiltEuler.y - state.lastOrthoCapturePose.yaw)) +
-                        Math.abs(THREE.MathUtils.radToDeg(tiltEuler.x - state.lastOrthoCapturePose.pitch));
-
-      if (state.orthoKeyframes.length > 0 && movedDist < 0.14 && turnedDeg < 12.0 && (now - state.lastOrthoCaptureTime) < 1200) {
-        return;
-      }
-
-      if (captureOrthoKeyframeNow(false)) {
-        state.lastOrthoCapturePose = {
-          x: state.pose.x,
-          y: state.pose.y,
-          z: state.pose.z,
-          yaw: tiltEuler.y,
-          pitch: tiltEuler.x
-        };
-        state.lastOrthoCaptureTime = now;
+        const show = state.viewMode === 'camera' && state.isTracking && vo.tracked === 0 && !state.isPureRotationLocked;
+        nadirHintBanner.classList.toggle('hidden', !show);
       }
     }
 
@@ -1204,7 +1167,11 @@
         updateProcSize();
         procCtx.drawImage(videoElem, 0, 0, PROC_WIDTH, PROC_HEIGHT);
         runVisualInertialOdometry(procCtx.getImageData(0, 0, PROC_WIDTH, PROC_HEIGHT), frameDt);
-        maybeCaptureOrthoKeyframe(now);
+      }
+      maybeCaptureOrthoKeyframe(now);
+      if (state.viewMode === '2d' && now - map2d.at > 100) {
+        map2d.at = now;
+        drawTopDownMap(exportMapCtx, exportMapCanvas.width / 1200);
       }
 
       render2DCameraFeaturesOverlay();
@@ -1483,11 +1450,11 @@
       return X;
     }
 
-    function addMapPoint(X, color, cell, fill) {
+    function addMapPoint(X, color, cell, fill, radius) {
       const key = `${fill ? 'f' : 'm'}${Math.round(X.x / cell)},${Math.round(X.y / cell)},${Math.round(X.z / cell)}`;
       if (vo.voxels.has(key) || state.triangulatedMapPoints.length >= MAX_MAP_POINTS) return false;
       vo.voxels.add(key);
-      state.triangulatedMapPoints.push({ position: X, color: { ...color }, fill: !!fill });
+      state.triangulatedMapPoints.push({ position: X, color: { ...color }, fill: !!fill, radius: Math.max(0.015, Math.min(0.15, radius || 0.05)) });
       return true;
     }
 
@@ -1507,7 +1474,7 @@
       a.structDone = true;
       a.isTriangulated = true;
       if (Math.abs(X.y - floorY) < 0.08) X.y = floorY; // 床面に吸着
-      addMapPoint(X, a.color, 0.04, false);
+      addMapPoint(X, a.color, 0.04, false, X.distanceTo(camPos) * 5.5 / FOCAL_PX);
     }
 
     // ---- 高密度追跡: 角でなくても質感のある点を大量に追跡する ----
@@ -1595,7 +1562,7 @@
           if (n < 3 || dmax / dmin > 1.15 || near < 2.5) continue; // 奥行きが段差の所は埋めない
           const depth = sd / sw, i4 = (y * W + x) * 4;
           const X = new THREE.Vector3((x - CX) / FOCAL_PX, -(y - CY) / FOCAL_PX, -1).multiplyScalar(depth).applyQuaternion(q).add(camPos);
-          if (addMapPoint(X, { r: data[i4] / 255, g: data[i4 + 1] / 255, b: data[i4 + 2] / 255 }, 0.05, true)) added++;
+          if (addMapPoint(X, { r: data[i4] / 255, g: data[i4 + 1] / 255, b: data[i4 + 2] / 255 }, 0.05, true, depth * 4.5 / FOCAL_PX)) added++;
           if (added > 1500) return;
         }
       }
@@ -1679,7 +1646,7 @@
               o.a.bad = err > o.tol * 1.5 ? o.a.bad + 1 : 0;
               o.a.residualPx = err / o.tol * 2.5;
               o.a.isTriangulated = err < o.tol;
-              if (o.a.isTriangulated && o.a.age === 15) addMapPoint(o.a.worldPos.clone(), o.a.color, 0.04, false);
+              if (o.a.isTriangulated && o.a.age === 15) addMapPoint(o.a.worldPos.clone(), o.a.color, 0.04, false, 0.05);
             }
           }
         }
@@ -1771,7 +1738,7 @@
       }
       if (camStatFeatures) camStatFeatures.textContent = state.activeAnchors.length;
       if (camStat3D) camStat3D.textContent = triCount;
-      if (camStatKf) camStatKf.textContent = state.orthoKeyframes.length;
+      if (camStatKf) camStatKf.textContent = state.triangulatedMapPoints.length;
 
       if (state.viewMode !== 'camera') return;
 
@@ -1927,16 +1894,46 @@
       scene.add(cameraAvatarGroup);
 
       pointCloudGeometry = new THREE.BufferGeometry();
-      const pointMat = new THREE.PointsMaterial({
+      const pointMat = new THREE.ShaderMaterial({
         vertexColors: true,
-        size: state.pointSize,
         transparent: true,
-        opacity: 0.95,
-        sizeAttenuation: true
+        depthWrite: false,
+        uniforms: { uScale: { value: 600 }, uSplat: { value: 1 }, uBase: { value: state.pointSize } },
+        vertexShader: `
+          attribute float psize;
+          uniform float uScale, uSplat, uBase;
+          varying vec3 vColor;
+          void main() {
+            vColor = color;
+            vec4 mv = modelViewMatrix * vec4(position, 1.0);
+            float r = uSplat > 0.5 ? psize : uBase;
+            gl_PointSize = clamp(2.0 * r * uScale / max(-mv.z, 0.1), 1.5, 96.0);
+            gl_Position = projectionMatrix * mv;
+          }`,
+        fragmentShader: `
+          uniform float uSplat;
+          varying vec3 vColor;
+          void main() {
+            vec2 c = gl_PointCoord * 2.0 - 1.0;
+            float r2 = dot(c, c);
+            if (uSplat > 0.5) {
+              if (r2 > 1.0) discard;
+              gl_FragColor = vec4(vColor, 0.85 * exp(-r2 * 3.2)); // ガウシアンの減衰
+            } else {
+              gl_FragColor = vec4(vColor, 0.95);
+            }
+          }`
       });
-      cloudBuf = { pos: new Float32Array((MAX_MAP_POINTS + 200) * 3), col: new Float32Array((MAX_MAP_POINTS + 200) * 3), copied: 0 };
+      window.splatMaterial = pointMat;
+      document.getElementById('btn-splat').addEventListener('click', (e) => {
+        const on = pointMat.uniforms.uSplat.value < 0.5;
+        pointMat.uniforms.uSplat.value = on ? 1 : 0;
+        e.currentTarget.innerHTML = `<i class="fa-solid fa-circle-nodes mr-1"></i> スプラット表示: ${on ? 'ON' : 'OFF'}`;
+      });
+      cloudBuf = { size: new Float32Array(MAX_MAP_POINTS + 200), pos: new Float32Array((MAX_MAP_POINTS + 200) * 3), col: new Float32Array((MAX_MAP_POINTS + 200) * 3), copied: 0 };
       pointCloudGeometry.setAttribute('position', new THREE.BufferAttribute(cloudBuf.pos, 3).setUsage(THREE.DynamicDrawUsage));
       pointCloudGeometry.setAttribute('color', new THREE.BufferAttribute(cloudBuf.col, 3).setUsage(THREE.DynamicDrawUsage));
+      pointCloudGeometry.setAttribute('psize', new THREE.BufferAttribute(cloudBuf.size, 1).setUsage(THREE.DynamicDrawUsage));
       pointCloudGeometry.setDrawRange(0, 0);
       pointCloudParticles = new THREE.Points(pointCloudGeometry, pointMat);
       pointCloudParticles.frustumCulled = false;
@@ -2010,18 +2007,21 @@
       const mapPts = state.triangulatedMapPoints;
       if (mapPts.length < cloudBuf.copied) cloudBuf.copied = 0;
       const from = cloudBuf.copied;
-      const put = (i, p, c) => {
+      const put = (i, p, c, r) => {
+        cloudBuf.size[i] = r || 0.05;
         cloudBuf.pos[i * 3] = p.x; cloudBuf.pos[i * 3 + 1] = p.y; cloudBuf.pos[i * 3 + 2] = p.z;
         cloudBuf.col[i * 3] = c.r; cloudBuf.col[i * 3 + 1] = c.g; cloudBuf.col[i * 3 + 2] = c.b;
       };
-      for (let i = from; i < mapPts.length; i++) put(i, mapPts[i].position, mapPts[i].color);
+      for (let i = from; i < mapPts.length; i++) put(i, mapPts[i].position, mapPts[i].color, mapPts[i].radius);
       cloudBuf.copied = mapPts.length;
       let n = mapPts.length;
       for (const a of floorAnchors) put(n++, a.worldPos, a.color);
       pointCloudGeometry.setDrawRange(0, n);
-      for (const k of ['position', 'color']) {
+      pointCloudParticles.material.uniforms.uScale.value = renderer3D.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera3D.fov / 2)));
+      for (const k of ['position', 'color', 'psize']) {
         const at = pointCloudGeometry.attributes[k];
-        at.updateRange = { offset: from * 3, count: (n - from) * 3 };
+        const stride = k === 'psize' ? 1 : 3;
+        at.updateRange = { offset: from * stride, count: (n - from) * stride };
         at.needsUpdate = true;
       }
 
@@ -2042,382 +2042,160 @@
     // ==========================================
     // 7. TRUE TOP-DOWN (NADIR) 2D ORTHOMOSAIC RECONSTRUCTION
     // ==========================================
-    let orthoTimer = null;
-    function triggerOrthomosaicReconstruction() {
-      clearTimeout(orthoTimer);
-      orthoRenderingBadge.classList.remove('hidden');
-      requestAnimationFrame(() => {
-        clearTimeout(orthoTimer);
-        orthoTimer = setTimeout(() => {
-          reconstructTopDownOrthomosaic();
-          orthoRenderingBadge.classList.add('hidden');
-        }, 250);
-      });
+    const map2d = { follow: true, span: 10, at: 0, img: null, tc: document.createElement('canvas') };
+    function triggerOrthomosaicReconstruction() { drawTopDownMap(exportMapCtx, exportMapCanvas.width / 1200); }
+
+    function syncMap2dButtons() {
+      const on = 'ring-2 ring-white/70';
+      btnCaptureNowOrtho.classList.toggle('ring-2', map2d.follow);
+      btnCaptureNowOrtho.classList.toggle('ring-white/70', map2d.follow);
+      btnRebuildOrtho.classList.toggle('ring-2', !map2d.follow);
+      btnRebuildOrtho.classList.toggle('ring-white/70', !map2d.follow);
+      orthoStatusDesc.textContent = map2d.follow
+        ? `現在地を中心に表示 (幅${map2d.span}m・タップで縮尺切替)` : '軌跡と点群の全体を表示';
     }
 
-    function reconstructTopDownOrthomosaic() {
-      const W = 1200; // 描画は1200基準の座標で行い、2倍の画素数で出力する
-      const H = 1200;
-      const ctx = exportMapCtx;
-      ctx.setTransform(exportMapCanvas.width / W, 0, 0, exportMapCanvas.height / H, 0, 0);
-      ctx.imageSmoothingQuality = 'high';
-      const groundY = state.groundPlaneY;
-
+    // 真上から見たリアルタイム2Dマップ。k = 論理座標(1200)に対する画素倍率
+    function drawTopDownMap(ctx, k) {
+      const W = 1200, H = 1200;
+      ctx.setTransform(k, 0, 0, k, 0, 0);
       ctx.fillStyle = '#070d19';
       ctx.fillRect(0, 0, W, H);
 
-      let minX = Math.min(-1.8, state.pose.x - 1.8);
-      let maxX = Math.max(1.8, state.pose.x + 1.8);
-      let minZ = Math.min(-1.8, state.pose.z - 1.8);
-      let maxZ = Math.max(1.8, state.pose.z + 1.8);
-
-      state.trajectory3D.forEach(p => {
-        if (p.x - 2.0 < minX) minX = p.x - 2.0;
-        if (p.x + 2.0 > maxX) maxX = p.x + 2.0;
-        if (p.z - 2.0 < minZ) minZ = p.z - 2.0;
-        if (p.z + 2.0 > maxZ) maxZ = p.z + 2.0;
-      });
-
-      state.orthoKeyframes.forEach(kf => {
-        const heightAboveFloor = Math.max(0.4, kf.camPos.y - groundY);
-        const footprintRadius = Math.min(4.5, heightAboveFloor * 2.2);
-        if (kf.camPos.x - footprintRadius < minX) minX = kf.camPos.x - footprintRadius;
-        if (kf.camPos.x + footprintRadius > maxX) maxX = kf.camPos.x + footprintRadius;
-        if (kf.camPos.z - footprintRadius < minZ) minZ = kf.camPos.z - footprintRadius;
-        if (kf.camPos.z + footprintRadius > maxZ) maxZ = kf.camPos.z + footprintRadius;
-      });
-
-      if (chkExportPoints.checked) {
-        state.triangulatedMapPoints.forEach(mp => {
-          if (mp.position.x < minX) minX = mp.position.x;
-          if (mp.position.x > maxX) maxX = mp.position.x;
-          if (mp.position.z < minZ) minZ = mp.position.z;
-          if (mp.position.z > maxZ) maxZ = mp.position.z;
-        });
-      }
-
-      const spanX = Math.max(3.6, maxX - minX);
-      const spanZ = Math.max(3.6, maxZ - minZ);
-      const maxSpan = Math.max(spanX, spanZ) * 1.12;
-      const centerX = (minX + maxX) * 0.5;
-      const centerZ = (minZ + maxZ) * 0.5;
-
-      const mapTop = 104;
-      const mapBottom = H - 104;
-      const mapHeightPx = mapBottom - mapTop;
-      const mapLeft = 48;
-      const mapRight = W - 48;
-      const mapWidthPx = mapRight - mapLeft;
-
-      const pxPerMeter = Math.min(mapWidthPx, mapHeightPx) / maxSpan;
-      const worldToMapX = (wx) => (W * 0.5) + (wx - centerX) * pxPerMeter;
-      const worldToMapY = (wz) => (H * 0.5) + (wz - centerZ) * pxPerMeter;
-
-      const kfs = state.orthoKeyframes;
-      let validGroundPixels = 0;
-
-      if (chkExportPhoto.checked && kfs.length > 0) {
-        const ORTHO_GRID = 1600;
-        const orthoImg = ctx.createImageData(ORTHO_GRID, ORTHO_GRID);
-        const out = orthoImg.data;
-        const relVec = new THREE.Vector3();
-
-        for (let gy = 0; gy < ORTHO_GRID; gy++) {
-          const mapY = mapTop + ((gy + 0.5) / ORTHO_GRID) * mapHeightPx;
-          const wz = centerZ + (mapY - H * 0.5) / pxPerMeter;
-
-          for (let gx = 0; gx < ORTHO_GRID; gx++) {
-            const mapX = mapLeft + ((gx + 0.5) / ORTHO_GRID) * mapWidthPx;
-            const wx = centerX + (mapX - W * 0.5) / pxPerMeter;
-
-            let sumR = 0, sumG = 0, sumB = 0, sumW = 0;
-
-            for (let k = 0; k < kfs.length; k++) {
-              const kf = kfs[k];
-              const dx = wx - kf.camPos.x;
-              const dy = groundY - kf.camPos.y;
-              const dz = wz - kf.camPos.z;
-
-              if (dy >= -0.15) continue;
-
-              const distSq = dx * dx + dy * dy + dz * dz;
-              if (distSq > 49.0) continue;
-
-              const dist = Math.sqrt(distSq);
-              const rayDownCos = -dy / dist;
-
-              if (rayDownCos < 0.22) continue;
-
-              relVec.set(dx, dy, dz).applyMatrix4(kf.invRotMat);
-              const depth = -relVec.z;
-              if (depth < 0.20 || depth > 7.5) continue;
-
-              const halfW = kf.width * 0.5;
-              const halfH = kf.height * 0.5;
-              const u = halfW + kf.focalPx * (relVec.x / depth);
-              const v = halfH - kf.focalPx * (relVec.y / depth);
-
-              if (u < 2 || u >= kf.width - 2 || v < 2 || v >= kf.height - 2) continue;
-
-              const normU = Math.abs(u - halfW) / halfW;
-              const normV = Math.abs(v - halfH) / halfH;
-              const borderDist = Math.min(1.0 - normU, 1.0 - normV);
-              if (borderDist <= 0.02) continue;
-              const edgeFeather = Math.min(1.0, borderDist * 5.0);
-
-              const nadirWeight = rayDownCos * rayDownCos * rayDownCos * rayDownCos;
-              const score = (nadirWeight * kf.nadirCos * edgeFeather) / (distSq + 0.05);
-              const weight = score * score * score; // 最良の画像を優先してぼけを抑える
-
-              const u0 = u | 0;
-              const v0 = v | 0;
-              const fu = u - u0;
-              const fv = v - v0;
-              const w00 = (1 - fu) * (1 - fv);
-              const w10 = fu * (1 - fv);
-              const w01 = (1 - fu) * fv;
-              const w11 = fu * fv;
-
-              const rowStride = kf.width * 4;
-              const i00 = v0 * rowStride + u0 * 4;
-              const i10 = i00 + 4;
-              const i01 = i00 + rowStride;
-              const i11 = i01 + 4;
-
-              const r = kf.rgba[i00] * w00 + kf.rgba[i10] * w10 + kf.rgba[i01] * w01 + kf.rgba[i11] * w11;
-              const g = kf.rgba[i00 + 1] * w00 + kf.rgba[i10 + 1] * w10 + kf.rgba[i01 + 1] * w01 + kf.rgba[i11 + 1] * w11;
-              const b = kf.rgba[i00 + 2] * w00 + kf.rgba[i10 + 2] * w10 + kf.rgba[i01 + 2] * w01 + kf.rgba[i11 + 2] * w11;
-
-              sumR += r * weight;
-              sumG += g * weight;
-              sumB += b * weight;
-              sumW += weight;
-            }
-
-            const pIdx = (gy * ORTHO_GRID + gx) * 4;
-            if (sumW > 1e-18) {
-              out[pIdx] = (sumR / sumW) | 0;
-              out[pIdx + 1] = (sumG / sumW) | 0;
-              out[pIdx + 2] = (sumB / sumW) | 0;
-              out[pIdx + 3] = 255;
-              validGroundPixels++;
-            } else {
-              out[pIdx] = 7;
-              out[pIdx + 1] = 13;
-              out[pIdx + 2] = 25;
-              out[pIdx + 3] = 255;
-            }
+      const mapTop = 104, mapBottom = H - 104, mapLeft = 48, mapRight = W - 48;
+      const mw = mapRight - mapLeft, mh = mapBottom - mapTop;
+      const pts = state.triangulatedMapPoints;
+      let cx = state.pose.x, cz = state.pose.z, span = map2d.span;
+      if (!map2d.follow) {
+        let minX = state.pose.x - 1.8, maxX = state.pose.x + 1.8, minZ = state.pose.z - 1.8, maxZ = state.pose.z + 1.8;
+        for (const t of state.trajectory3D) {
+          minX = Math.min(minX, t.x - 1); maxX = Math.max(maxX, t.x + 1);
+          minZ = Math.min(minZ, t.z - 1); maxZ = Math.max(maxZ, t.z + 1);
+        }
+        minX = Math.min(minX, -1.8); maxX = Math.max(maxX, 1.8); minZ = Math.min(minZ, -1.8); maxZ = Math.max(maxZ, 1.8);
+        if (chkExportPoints.checked) {
+          for (let i = 0; i < pts.length; i += 3) {
+            const q = pts[i].position;
+            minX = Math.min(minX, q.x); maxX = Math.max(maxX, q.x); minZ = Math.min(minZ, q.z); maxZ = Math.max(maxZ, q.z);
           }
         }
-
-        const tempOrthoCanvas = document.createElement('canvas');
-        tempOrthoCanvas.width = ORTHO_GRID;
-        tempOrthoCanvas.height = ORTHO_GRID;
-        tempOrthoCanvas.getContext('2d').putImageData(orthoImg, 0, 0);
-
-        ctx.save();
-        ctx.imageSmoothingEnabled = true;
-        ctx.drawImage(tempOrthoCanvas, mapLeft, mapTop, mapWidthPx, mapHeightPx);
-        ctx.restore();
+        cx = (minX + maxX) / 2; cz = (minZ + maxZ) / 2;
+        span = Math.max(3.6, maxX - minX, maxZ - minZ) * 1.12;
       }
-
-      const niceSteps = [0.5, 1, 2, 5, 10, 20, 50];
-      let gridStepMeters = niceSteps[0];
-      for (let s of niceSteps) {
-        if (s * pxPerMeter >= 85) {
-          gridStepMeters = s;
-          break;
-        }
-      }
-
-      const gridStepPx = gridStepMeters * pxPerMeter;
-      const originMapX = worldToMapX(0);
-      const originMapY = worldToMapY(0);
-
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.26)';
-      ctx.lineWidth = 1.5;
-
-      for (let gx = originMapX % gridStepPx; gx < W; gx += gridStepPx) {
-        if (gx >= mapLeft && gx <= mapRight) {
-          ctx.beginPath(); ctx.moveTo(gx, mapTop); ctx.lineTo(gx, mapBottom); ctx.stroke();
-        }
-      }
-      for (let gy = originMapY % gridStepPx; gy < H; gy += gridStepPx) {
-        if (gy >= mapTop && gy <= mapBottom) {
-          ctx.beginPath(); ctx.moveTo(mapLeft, gy); ctx.lineTo(mapRight, gy); ctx.stroke();
-        }
-      }
-
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
-      ctx.lineWidth = 2.5;
-      if (originMapX >= mapLeft && originMapX <= mapRight) {
-        ctx.beginPath(); ctx.moveTo(originMapX, mapTop); ctx.lineTo(originMapX, mapBottom); ctx.stroke();
-      }
-      if (originMapY >= mapTop && originMapY <= mapBottom) {
-        ctx.beginPath(); ctx.moveTo(mapLeft, originMapY); ctx.lineTo(mapRight, originMapY); ctx.stroke();
-      }
-
-      if (chkExportPoints.checked && state.triangulatedMapPoints.length > 0) {
-        const ptRadius = Math.max(1.6, Math.min(4, pxPerMeter * 0.03));
-        for (let mp of state.triangulatedMapPoints) {
-          const mx = worldToMapX(mp.position.x);
-          const my = worldToMapY(mp.position.z);
-          if (mx < mapLeft || mx > mapRight || my < mapTop || my > mapBottom) continue;
-
-          const r = Math.round(mp.color.r * 255);
-          const g = Math.round(mp.color.g * 255);
-          const b = Math.round(mp.color.b * 255);
-          ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.94)`;
-          ctx.beginPath();
-          ctx.arc(mx, my, ptRadius, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-
-      if (chkExportTraj.checked && state.trajectory3D.length > 1) {
-        ctx.save();
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        ctx.lineWidth = 8;
-        ctx.strokeStyle = '#38bdf8';
-        ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
-        ctx.shadowBlur = 8;
-
-        ctx.beginPath();
-        state.trajectory3D.forEach((p, idx) => {
-          const mx = worldToMapX(p.x);
-          const my = worldToMapY(p.z);
-          if (idx === 0) ctx.moveTo(mx, my);
-          else ctx.lineTo(mx, my);
-        });
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      ctx.fillStyle = '#0284c7';
-      ctx.beginPath();
-      ctx.arc(originMapX, originMapY, 16, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = '#ffffff';
-      ctx.stroke();
-
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 24px sans-serif';
-      ctx.fillText('START', originMapX + 22, originMapY + 8);
-
-      const curMapX = worldToMapX(state.pose.x);
-      const curMapY = worldToMapY(state.pose.z);
-
-      const tiltEuler = new THREE.Euler().setFromQuaternion(getCameraEffectiveQuaternion(), 'YXZ');
-      const headingRad = tiltEuler.y;
+      const ppm = Math.min(mw, mh) / span;
+      const mx = (wx) => W / 2 + (wx - cx) * ppm;
+      const my = (wz) => (mapTop + mapBottom) / 2 + (wz - cz) * ppm;
 
       ctx.save();
-      ctx.translate(curMapX, curMapY);
-      ctx.rotate(-headingRad);
+      ctx.beginPath(); ctx.rect(mapLeft, mapTop, mw, mh); ctx.clip();
 
-      ctx.fillStyle = 'rgba(244, 63, 94, 0.35)';
+      // 方眼
+      let step = 0.5;
+      for (const sMeters of [0.5, 1, 2, 5, 10, 20, 50]) { step = sMeters; if (sMeters * ppm >= 85) break; }
+      const stepPx = step * ppm, ox = mx(0), oy = my(0);
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.22)';
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(-34, -75);
-      ctx.lineTo(34, -75);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.fillStyle = '#f43f5e';
-      ctx.beginPath();
-      ctx.arc(0, 0, 18, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = '#ffffff';
+      for (let x = ox - Math.ceil((ox - mapLeft) / stepPx) * stepPx; x <= mapRight; x += stepPx) { ctx.moveTo(x, mapTop); ctx.lineTo(x, mapBottom); }
+      for (let y = oy - Math.ceil((oy - mapTop) / stepPx) * stepPx; y <= mapBottom; y += stepPx) { ctx.moveTo(mapLeft, y); ctx.lineTo(mapRight, y); }
       ctx.stroke();
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.5)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(ox, mapTop); ctx.lineTo(ox, mapBottom); ctx.moveTo(mapLeft, oy); ctx.lineTo(mapRight, oy); ctx.stroke();
+
+      // 点群（画素バッファに直接書き込んで高速化）
+      if (chkExportPoints.checked && pts.length) {
+        const pw = Math.round(mw * k), ph = Math.round(mh * k);
+        if (!map2d.img || map2d.img.width !== pw || map2d.img.height !== ph) {
+          map2d.tc.width = pw; map2d.tc.height = ph;
+          map2d.img = map2d.tc.getContext('2d').createImageData(pw, ph);
+        }
+        const u32 = new Uint32Array(map2d.img.data.buffer);
+        u32.fill(0);
+        const sz = Math.max(2, Math.min(7, Math.round(ppm * k * 0.045)));
+        for (let i = 0; i < pts.length; i++) {
+          const q = pts[i];
+          const px = ((mx(q.position.x) - mapLeft) * k) | 0, py = ((my(q.position.z) - mapTop) * k) | 0;
+          if (px < 0 || py < 0 || px >= pw - sz || py >= ph - sz) continue;
+          const col = (255 << 24) | ((q.color.b * 255) << 16) | ((q.color.g * 255) << 8) | (q.color.r * 255);
+          for (let j = 0; j < sz; j++) for (let l = 0; l < sz; l++) u32[(py + j) * pw + px + l] = col;
+        }
+        map2d.tc.getContext('2d').putImageData(map2d.img, 0, 0);
+        ctx.drawImage(map2d.tc, mapLeft, mapTop, mw, mh);
+      }
+
+      // 移動軌跡
+      if (chkExportTraj.checked && state.trajectory3D.length > 1) {
+        ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.lineWidth = 7; ctx.strokeStyle = '#38bdf8';
+        ctx.beginPath();
+        state.trajectory3D.forEach((t, i) => (i ? ctx.lineTo(mx(t.x), my(t.z)) : ctx.moveTo(mx(t.x), my(t.z))));
+        ctx.stroke();
+      }
+
+      // 開始地点
+      ctx.fillStyle = '#0284c7'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(ox, oy, 14, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 24px sans-serif';
+      ctx.fillText('START', ox + 20, oy + 8);
+
+      // 現在地・向き・視野
+      const cxp = mx(state.pose.x), cyp = my(state.pose.z);
+      const heading = new THREE.Euler().setFromQuaternion(getCameraEffectiveQuaternion(), 'YXZ').y;
+      ctx.save();
+      ctx.translate(cxp, cyp);
+      ctx.rotate(-heading);
+      if (chkExportPhoto.checked) {
+        const len = Math.min(220, Math.max(70, 2.5 * ppm)), half = THREE.MathUtils.degToRad(27);
+        ctx.fillStyle = 'rgba(244, 63, 94, 0.28)';
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, len, -Math.PI / 2 - half, -Math.PI / 2 + half); ctx.closePath(); ctx.fill();
+      }
+      ctx.fillStyle = '#f43f5e'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(0, -26); ctx.lineTo(17, 16); ctx.lineTo(0, 7); ctx.lineTo(-17, 16); ctx.closePath(); ctx.fill(); ctx.stroke();
       ctx.restore();
+      ctx.restore(); // clip解除
 
-      ctx.fillStyle = '#ffe4e6';
-      ctx.font = 'bold 24px sans-serif';
-      ctx.fillText('NOW', curMapX + 24, curMapY + 8);
-
+      // 上下の帯
       ctx.fillStyle = 'rgba(15, 23, 42, 0.96)';
       ctx.fillRect(0, 0, W, 98);
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
-      ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(0, 98); ctx.lineTo(W, 98); ctx.stroke();
-
-      ctx.fillStyle = '#38bdf8';
-      ctx.font = 'bold 34px sans-serif';
-      ctx.fillText('TOP-DOWN ORTHOMOSAIC 2D MAP', 44, 52);
-
-      const dateStr = new Date().toLocaleString('ja-JP');
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = '22px monospace';
-      ctx.fillText(`${dateStr}  |  ${APP_BUILD_VERSION}  |  コマ:${kfs.length}枚`, 44, 82);
-
+      ctx.fillRect(0, H - 98, W, 98);
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(0, 98); ctx.lineTo(W, 98); ctx.moveTo(0, H - 98); ctx.lineTo(W, H - 98); ctx.stroke();
+      ctx.fillStyle = '#38bdf8'; ctx.font = 'bold 34px sans-serif'; ctx.textAlign = 'left';
+      ctx.fillText('REAL-TIME 2D MAP (真上)', 44, 52);
+      ctx.fillStyle = '#94a3b8'; ctx.font = '22px monospace';
+      ctx.fillText(`${new Date().toLocaleString('ja-JP')}  |  ${APP_BUILD_VERSION}`, 44, 82);
       ctx.save();
       ctx.translate(W - 68, 49);
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc(0, 0, 28, 0, Math.PI * 2); ctx.stroke();
       ctx.fillStyle = '#f43f5e';
       ctx.beginPath(); ctx.moveTo(0, -22); ctx.lineTo(8, 4); ctx.lineTo(-8, 4); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 14px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('FWD', 0, 20);
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('開始方向', 0, 20);
       ctx.restore();
-
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.96)';
-      ctx.fillRect(0, H - 98, W, 98);
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
-      ctx.beginPath(); ctx.moveTo(0, H - 98); ctx.lineTo(W, H - 98); ctx.stroke();
-
       ctx.textAlign = 'left';
-      ctx.fillStyle = '#f8fafc';
-      ctx.font = 'bold 26px monospace';
-      ctx.fillText(
-        `現在地: X=${state.pose.x.toFixed(2)}m  Z=${state.pose.z.toFixed(2)}m  床Y=${groundY.toFixed(2)}m`,
-        44,
-        H - 54
-      );
-      ctx.fillStyle = '#34d399';
-      ctx.font = '22px monospace';
-      ctx.fillText(
-        `総移動距離: ${state.totalDistance.toFixed(2)}m  |  点群: ${state.triangulatedMapPoints.length}点`,
-        44,
-        H - 22
-      );
-
-      const barRight = W - 48;
-      const barLeft = barRight - gridStepPx;
-      const barY = H - 36;
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.moveTo(barLeft, barY - 12);
-      ctx.lineTo(barLeft, barY);
-      ctx.lineTo(barRight, barY);
-      ctx.lineTo(barRight, barY - 12);
-      ctx.stroke();
-
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 24px monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(`${gridStepMeters} m`, (barLeft + barRight) * 0.5, barY - 18);
+      ctx.fillStyle = '#f8fafc'; ctx.font = 'bold 26px monospace';
+      ctx.fillText(`現在地: X=${state.pose.x.toFixed(2)}m  Z=${state.pose.z.toFixed(2)}m  高さ=${state.pose.y.toFixed(2)}m`, 44, H - 54);
+      ctx.fillStyle = '#34d399'; ctx.font = '22px monospace';
+      ctx.fillText(`総移動距離: ${state.totalDistance.toFixed(2)}m  |  点群: ${pts.length}点`, 44, H - 22);
+      const barR = W - 48, barL = barR - stepPx, barY = H - 36;
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.moveTo(barL, barY - 12); ctx.lineTo(barL, barY); ctx.lineTo(barR, barY); ctx.lineTo(barR, barY - 12); ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 24px monospace'; ctx.textAlign = 'center';
+      ctx.fillText(`${step} m`, (barL + barR) / 2, barY - 18);
       ctx.textAlign = 'left';
-
-      if (validGroundPixels === 0 && kfs.length > 0) {
-        orthoStatusDesc.textContent = `床面が視野外です。カメラを下向きにするか床面高さを調整してください`;
-      } else {
-        orthoStatusDesc.textContent = `オルソ合成完了 (${kfs.length}コマ / 床面Y=${groundY.toFixed(2)}m / 1マス=${gridStepMeters}m)`;
-      }
     }
 
     function download2DMapPNG() {
-      reconstructTopDownOrthomosaic();
-      const dataURL = exportMapCanvas.toDataURL('image/png');
+      const big = document.createElement('canvas');
+      big.width = big.height = 2400;
+      drawTopDownMap(big.getContext('2d'), 2);
+      const dataURL = big.toDataURL('image/png');
       const link = document.createElement('a');
       link.href = dataURL;
       const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-      link.download = `slam_ortho_2d_map_${stamp}.png`;
+      link.download = `slam_2d_map_${stamp}.png`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -2460,17 +2238,15 @@
         if (obj.geometry) obj.geometry.dispose();
       }
 
-      pointCloudGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3));
-      pointCloudGeometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(0), 3));
+      cloudBuf.copied = 0;
+      pointCloudGeometry.setDrawRange(0, 0);
 
       statDistElem.textContent = '0.00m';
       posXElem.innerHTML = `0.00<span class="text-[9px] font-normal text-slate-400 ml-0.5">m</span>`;
       posYElem.innerHTML = `0.00<span class="text-[9px] font-normal text-slate-400 ml-0.5">m</span>`;
       posZElem.innerHTML = `0.00<span class="text-[9px] font-normal text-slate-400 ml-0.5">m</span>`;
 
-      if (state.viewMode === '2d') {
-        triggerOrthomosaicReconstruction();
-      }
+      if (state.viewMode === '2d') drawTopDownMap(exportMapCtx, exportMapCanvas.width / 1200);
 
       setStatus('開始地点(原点)をリセットしました', 'bg-sky-500');
     }

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>GPS-less Visual-Inertial + LiDAR Hybrid SLAM (v2026.12.25-1531)</title>
+  <title>GPS-less Visual-Inertial + LiDAR Hybrid SLAM (v2026.12.25-1602)</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Three.js for 3D Spatial Rendering -->
@@ -91,7 +91,7 @@
         <div id="status-indicator" class="w-2.5 h-2.5 rounded-full bg-amber-500 status-pulse shrink-0"></div>
         <span class="text-[11px] font-bold tracking-wider uppercase text-sky-400 truncate">Hybrid SLAM</span>
         <span id="app-build-ver" class="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-cyan-950 text-cyan-300 border border-cyan-400/50 shrink-0">
-          v2026.12.25-1531
+          v2026.12.25-1602
         </span>
       </div>
       <div class="flex items-center space-x-1.5 shrink-0">
@@ -380,9 +380,9 @@
      * - Metric LiDAR depth anchor initialization (0.3m - 5.5m effective range, 1.45x PnP weight, auto floor Y)
      * - Pure-Rotation / Zero-Velocity Update (ZUPT) constraint eliminating backward (+Z) drift
      * - Three-Mode Navigation ('camera', '3d', '2d') & 2400x2400 Top-Down Nadir Orthomosaic Export
-     * Version: v2026.12.25-1531
+     * Version: v2026.12.25-1602
      */
-    const APP_BUILD_VERSION = "v2026.12.25-1531";
+    const APP_BUILD_VERSION = "v2026.12.25-1602";
 
     // Pinhole Camera Intrinsics (iPhone Rear Wide ~68 deg horizontal FOV)
     let PROC_WIDTH = 320;
@@ -555,14 +555,14 @@
     let scene, camera3D, renderer3D, gridHelper3D, groundOrthoMesh3D;
     let trajectoryMeshGroup, pillarsGroup;
     let startMarkerMesh, currentMarkerMesh;
-    let pointCloudParticles, pointCloudGeometry, cloudBuf = null;
+    let worldRoot, compassGroup, rootAngle = null, pointCloudParticles, pointCloudGeometry, cloudBuf = null;
     const SHOW_FLOOR_PHOTO = false; // 床の平面写真は表示しない
     let cameraAvatarGroup, levelHorizonRingMesh;
 
     // 3D Orbit Camera Parameters
     let is3DTouchDragging = false, previousTouchX = 0, previousTouchY = 0;
     let initialPinchDist = 0;
-    let orbitAzimuth = 0.25, orbitElevation = 0.58, orbitDistance = 5.5;
+    let orbitAzimuth = 0, orbitElevation = 0.58, orbitDistance = 5.5;
 
     // ==========================================
     // 1. INITIALIZATION & CAMERA STREAMING
@@ -976,6 +976,13 @@
       state.avatarQuaternion.copy(state.yawCalibrationQuat).multiply(rawQuat);
 
       const tiltEuler = new THREE.Euler().setFromQuaternion(state.avatarQuaternion, 'YXZ');
+      // コンパスで北の方位を継続的に更新(ジャイロの向き+コンパス値の差を平滑化)
+      if (typeof e.webkitCompassHeading === 'number' && !(e.webkitCompassAccuracy < 0) && gps.northDeg !== null &&
+          state.angularVelocityDegPerSec < 40 && Math.abs(tiltEuler.x) < 1.05) {
+        const est = (e.webkitCompassHeading + THREE.MathUtils.radToDeg(tiltEuler.y) + 360) % 360;
+        const d = ((est - gps.northDeg + 540) % 360) - 180;
+        gps.northDeg = (gps.northDeg + d * 0.02 + 360) % 360;
+      }
       yawElem.textContent = `${THREE.MathUtils.radToDeg(tiltEuler.y).toFixed(1)}°`;
       pitchElem.textContent = `${THREE.MathUtils.radToDeg(tiltEuler.x).toFixed(1)}°`;
       rollElem.textContent = `${THREE.MathUtils.radToDeg(tiltEuler.z).toFixed(1)}°`;
@@ -1664,7 +1671,7 @@
         geo.gpsCircle.setRadius(Math.max(lf.acc, 2));
       }
       if (geo.follow || force && !geo.zoomed) {
-        geo.map.setView(ll, geo.zoomed ? geo.map.getZoom() : 19, { animate: false });
+        geo.map.setView(ll, geo.zoomed ? geo.map.getZoom() : 21, { animate: false });
         geo.zoomed = true;
       }
     }
@@ -2176,6 +2183,8 @@
       renderer3D.setPixelRatio(Math.min(window.devicePixelRatio, 2));
       threeCanvasContainer.appendChild(renderer3D.domElement);
 
+      worldRoot = new THREE.Group(); // SLAM座標の物体はすべてここへ。北の方位に合わせて回す
+      scene.add(worldRoot);
       scene.add(new THREE.AmbientLight(0xffffff, 0.95));
       const dirLight = new THREE.DirectionalLight(0xffffff, 0.7);
       dirLight.position.set(10, 25, 15);
@@ -2193,29 +2202,41 @@
       groundOrthoMesh3D = new THREE.Mesh(groundPlaneGeo, groundPlaneMat);
       groundOrthoMesh3D.position.y = state.groundPlaneY + 0.005;
       groundOrthoMesh3D.visible = SHOW_FLOOR_PHOTO;
-      scene.add(groundOrthoMesh3D);
+      worldRoot.add(groundOrthoMesh3D);
 
       gridHelper3D = new THREE.GridHelper(100, 20, 0x38bdf8, 0x1e293b);
       gridHelper3D.position.y = state.groundPlaneY + 0.01;
       scene.add(gridHelper3D);
 
+      // 東西南北のラベル(現在地の周りに表示。北が赤)
+      compassGroup = new THREE.Group();
+      const label = (txt, color, x, z) => {
+        const c = document.createElement('canvas'); c.width = c.height = 64;
+        const g = c.getContext('2d'); g.font = 'bold 44px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.lineWidth = 6; g.strokeStyle = '#020617'; g.strokeText(txt, 32, 34); g.fillStyle = color; g.fillText(txt, 32, 34);
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, transparent: true }));
+        sp.scale.set(0.55, 0.55, 1); sp.position.set(x, 0, z); sp.renderOrder = 10; compassGroup.add(sp);
+      };
+      label('N', '#f43f5e', 0, -2.8); label('E', '#e2e8f0', 2.8, 0); label('S', '#e2e8f0', 0, 2.8); label('W', '#e2e8f0', -2.8, 0);
+      scene.add(compassGroup);
+
       trajectoryMeshGroup = new THREE.Group();
-      scene.add(trajectoryMeshGroup);
+      worldRoot.add(trajectoryMeshGroup);
 
       pillarsGroup = new THREE.Group();
-      scene.add(pillarsGroup);
+      worldRoot.add(pillarsGroup);
 
       startMarkerMesh = new THREE.Mesh(
         new THREE.SphereGeometry(0.18, 16, 16),
         new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7 })
       );
-      scene.add(startMarkerMesh);
+      worldRoot.add(startMarkerMesh);
 
       currentMarkerMesh = new THREE.Mesh(
         new THREE.SphereGeometry(0.15, 16, 16),
         new THREE.MeshStandardMaterial({ color: 0xf43f5e, emissive: 0xe11d48 })
       );
-      scene.add(currentMarkerMesh);
+      worldRoot.add(currentMarkerMesh);
 
       const horizonGeo = new THREE.RingGeometry(0.46, 0.49, 48);
       horizonGeo.rotateX(-Math.PI / 2);
@@ -2223,7 +2244,7 @@
         horizonGeo,
         new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.5 })
       );
-      scene.add(levelHorizonRingMesh);
+      worldRoot.add(levelHorizonRingMesh);
 
       cameraAvatarGroup = new THREE.Group();
 
@@ -2260,7 +2281,7 @@
       const arrow = new THREE.ArrowHelper(new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 0, 0), 0.95, 0x10b981, 0.22, 0.14);
       cameraAvatarGroup.add(arrow);
 
-      scene.add(cameraAvatarGroup);
+      worldRoot.add(cameraAvatarGroup);
 
       pointCloudGeometry = new THREE.BufferGeometry();
       const pointMat = new THREE.ShaderMaterial({
@@ -2306,11 +2327,18 @@
       pointCloudGeometry.setDrawRange(0, 0);
       pointCloudParticles = new THREE.Points(pointCloudGeometry, pointMat);
       pointCloudParticles.frustumCulled = false;
-      scene.add(pointCloudParticles);
+      worldRoot.add(pointCloudParticles);
     }
 
     function update3DScene() {
       if (!scene || !renderer3D) return;
+
+      // 北の方位が更新されたら、世界全体を回して北を奥(画面上)に保つ
+      const targetAngle = -THREE.MathUtils.degToRad(gps.northDeg ?? 0);
+      if (rootAngle === null) rootAngle = targetAngle;
+      rootAngle += Math.atan2(Math.sin(targetAngle - rootAngle), Math.cos(targetAngle - rootAngle)) * 0.25;
+      worldRoot.rotation.y = rootAngle;
+      worldRoot.updateMatrixWorld(true);
 
       cameraAvatarGroup.position.set(state.pose.x, state.pose.y, state.pose.z);
       cameraAvatarGroup.quaternion.copy(getCameraEffectiveQuaternion());
@@ -2394,9 +2422,9 @@
         at.needsUpdate = true;
       }
 
-      const tx = state.pose.x;
-      const ty = state.pose.y;
-      const tz = state.pose.z;
+      const tw = new THREE.Vector3(state.pose.x, state.pose.y, state.pose.z).applyMatrix4(worldRoot.matrixWorld);
+      const tx = tw.x, ty = tw.y, tz = tw.z;
+      compassGroup.position.set(tx, ty, tz);
 
       const camX = tx + orbitDistance * Math.cos(orbitElevation) * Math.sin(orbitAzimuth);
       const camY = ty + orbitDistance * Math.sin(orbitElevation);
@@ -2434,22 +2462,20 @@
       const mapTop = 104, mapBottom = H - 104, mapLeft = 48, mapRight = W - 48;
       const mw = mapRight - mapLeft, mh = mapBottom - mapTop;
       const pts = state.triangulatedMapPoints;
-      let cx = state.pose.x, cz = state.pose.z, span = map2d.span;
+      // 北が上: SLAM座標を回転して(東=右, 北=上)の向きに揃える
+      const th = THREE.MathUtils.degToRad(gps.northDeg ?? 0), cs = Math.cos(th), sn = Math.sin(th);
+      const RX = (x, z) => x * cs - z * sn, RZ = (x, z) => x * sn + z * cs;
+      let cx = RX(state.pose.x, state.pose.z), cz = RZ(state.pose.x, state.pose.z), span = map2d.span;
       if (!map2d.follow) {
-        let minX = state.pose.x - 1.8, maxX = state.pose.x + 1.8, minZ = state.pose.z - 1.8, maxZ = state.pose.z + 1.8;
-        for (const t of state.trajectory3D) {
-          minX = Math.min(minX, t.x - 1); maxX = Math.max(maxX, t.x + 1);
-          minZ = Math.min(minZ, t.z - 1); maxZ = Math.max(maxZ, t.z + 1);
-        }
-        minX = Math.min(minX, -1.8); maxX = Math.max(maxX, 1.8); minZ = Math.min(minZ, -1.8); maxZ = Math.max(maxZ, 1.8);
+        let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
+        const acc = (x, z, m) => { const X = RX(x, z), Z = RZ(x, z); minX = Math.min(minX, X - m); maxX = Math.max(maxX, X + m); minZ = Math.min(minZ, Z - m); maxZ = Math.max(maxZ, Z + m); };
+        acc(state.pose.x, state.pose.z, 1.8); acc(0, 0, 1.8);
+        for (const t of state.trajectory3D) acc(t.x, t.z, 1);
         if (georefReady() && gpsEl('chk-export-gps').checked) {
-          for (const f of gps.track) { const q = latLonToSlam(f.lat, f.lon); minX = Math.min(minX, q.x); maxX = Math.max(maxX, q.x); minZ = Math.min(minZ, q.z); maxZ = Math.max(maxZ, q.z); }
+          for (const f of gps.track) { const q = latLonToSlam(f.lat, f.lon); acc(q.x, q.z, 0); }
         }
         if (chkExportPoints.checked) {
-          for (let i = 0; i < pts.length; i += 3) {
-            const q = pts[i].position;
-            minX = Math.min(minX, q.x); maxX = Math.max(maxX, q.x); minZ = Math.min(minZ, q.z); maxZ = Math.max(maxZ, q.z);
-          }
+          for (let i = 0; i < pts.length; i += 3) acc(pts[i].position.x, pts[i].position.z, 0);
         }
         cx = (minX + maxX) / 2; cz = (minZ + maxZ) / 2;
         span = Math.max(3.6, maxX - minX, maxZ - minZ) * 1.12;
@@ -2487,7 +2513,7 @@
         const sz = Math.max(2, Math.min(7, Math.round(ppm * k * 0.045)));
         for (let i = 0; i < pts.length; i++) {
           const q = pts[i];
-          const px = ((mx(q.position.x) - mapLeft) * k) | 0, py = ((my(q.position.z) - mapTop) * k) | 0;
+          const px = ((mx(RX(q.position.x, q.position.z)) - mapLeft) * k) | 0, py = ((my(RZ(q.position.x, q.position.z)) - mapTop) * k) | 0;
           if (px < 0 || py < 0 || px >= pw - sz || py >= ph - sz) continue;
           const col = (255 << 24) | ((q.color.b * 255) << 16) | ((q.color.g * 255) << 8) | (q.color.r * 255);
           for (let j = 0; j < sz; j++) for (let l = 0; l < sz; l++) u32[(py + j) * pw + px + l] = col;
@@ -2501,7 +2527,7 @@
         ctx.lineCap = 'round'; ctx.lineJoin = 'round';
         ctx.lineWidth = 7; ctx.strokeStyle = '#38bdf8';
         ctx.beginPath();
-        state.trajectory3D.forEach((t, i) => (i ? ctx.lineTo(mx(t.x), my(t.z)) : ctx.moveTo(mx(t.x), my(t.z))));
+        state.trajectory3D.forEach((t, i) => (i ? ctx.lineTo(mx(RX(t.x, t.z)), my(RZ(t.x, t.z))) : ctx.moveTo(mx(RX(t.x, t.z)), my(RZ(t.x, t.z)))));
         ctx.stroke();
       }
 
@@ -2509,12 +2535,12 @@
       if (georefReady() && gpsEl('chk-export-gps').checked && gps.track.length) {
         ctx.strokeStyle = '#34d399'; ctx.fillStyle = '#34d399'; ctx.lineWidth = 4; ctx.setLineDash([14, 10]);
         ctx.beginPath();
-        gps.track.forEach((f, i) => { const q = latLonToSlam(f.lat, f.lon); i ? ctx.lineTo(mx(q.x), my(q.z)) : ctx.moveTo(mx(q.x), my(q.z)); });
+        gps.track.forEach((f, i) => { const q = latLonToSlam(f.lat, f.lon), X = mx(RX(q.x, q.z)), Y = my(RZ(q.x, q.z)); i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); });
         ctx.stroke(); ctx.setLineDash([]);
-        for (const f of gps.track) { const q = latLonToSlam(f.lat, f.lon); ctx.beginPath(); ctx.arc(mx(q.x), my(q.z), 5, 0, Math.PI * 2); ctx.fill(); }
+        for (const f of gps.track) { const q = latLonToSlam(f.lat, f.lon); ctx.beginPath(); ctx.arc(mx(RX(q.x, q.z)), my(RZ(q.x, q.z)), 5, 0, Math.PI * 2); ctx.fill(); }
         const lf = gps.track[gps.track.length - 1], lq = latLonToSlam(lf.lat, lf.lon);
         ctx.fillStyle = 'rgba(52, 211, 153, 0.15)'; ctx.strokeStyle = 'rgba(52, 211, 153, 0.8)'; ctx.lineWidth = 2.5;
-        ctx.beginPath(); ctx.arc(mx(lq.x), my(lq.z), Math.max(8, lf.acc * ppm), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.arc(mx(RX(lq.x, lq.z)), my(RZ(lq.x, lq.z)), Math.max(8, lf.acc * ppm), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       }
 
       // 開始地点
@@ -2524,11 +2550,11 @@
       ctx.fillText('START', ox + 20, oy + 8);
 
       // 現在地・向き・視野
-      const cxp = mx(state.pose.x), cyp = my(state.pose.z);
+      const cxp = mx(RX(state.pose.x, state.pose.z)), cyp = my(RZ(state.pose.x, state.pose.z));
       const heading = new THREE.Euler().setFromQuaternion(getCameraEffectiveQuaternion(), 'YXZ').y;
       ctx.save();
       ctx.translate(cxp, cyp);
-      ctx.rotate(-heading);
+      ctx.rotate(th - heading); // 北から時計回りの方位
       if (chkExportPhoto.checked) {
         const len = Math.min(220, Math.max(70, 2.5 * ppm)), half = THREE.MathUtils.degToRad(27);
         ctx.fillStyle = 'rgba(244, 63, 94, 0.28)';
@@ -2546,9 +2572,9 @@
       ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(0, 98); ctx.lineTo(W, 98); ctx.moveTo(0, H - 98); ctx.lineTo(W, H - 98); ctx.stroke();
       ctx.fillStyle = '#38bdf8'; ctx.font = 'bold 34px sans-serif'; ctx.textAlign = 'left';
-      ctx.fillText('REAL-TIME 2D MAP (真上)', 44, 52);
+      ctx.fillText('REAL-TIME 2D MAP (北が上)', 44, 52);
       ctx.fillStyle = '#94a3b8'; ctx.font = '22px monospace';
-      ctx.fillText(`${new Date().toLocaleString('ja-JP')}  |  ${APP_BUILD_VERSION}`, 44, 82);
+      ctx.fillText(`${new Date().toLocaleString('ja-JP')}  |  ${APP_BUILD_VERSION}  |  北:${gps.northDeg === null ? '仮' : Math.round(gps.northDeg) + '°'}`, 44, 82);
       ctx.save();
       ctx.translate(W - 68, 49);
       ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 3;
@@ -2556,7 +2582,7 @@
       ctx.fillStyle = '#f43f5e';
       ctx.beginPath(); ctx.moveTo(0, -22); ctx.lineTo(8, 4); ctx.lineTo(-8, 4); ctx.closePath(); ctx.fill();
       ctx.fillStyle = '#fff'; ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText('開始方向', 0, 20);
+      ctx.fillText('北', 0, 20);
       ctx.restore();
       ctx.textAlign = 'left';
       ctx.fillStyle = '#f8fafc'; ctx.font = 'bold 26px monospace';

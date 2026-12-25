@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>GPS-less Visual-Inertial + LiDAR Hybrid SLAM (v2026.12.25-1430)</title>
+  <title>GPS-less Visual-Inertial + LiDAR Hybrid SLAM (v2026.12.25-1451)</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Three.js for 3D Spatial Rendering -->
@@ -18,6 +18,14 @@
     #btn-toggle-lidar, #lidar-status-pill { display: none !important; }
     .leaflet-container img, .leaflet-container .leaflet-tile { max-width: none !important; max-height: none !important; }
     .leaflet-container { background: #0f172a; font-family: inherit; }
+    .multi-label { display: none; }
+    body.multi .multi-label { display: block; position: absolute; left: 6px; top: 4px; z-index: 60; padding: 1px 8px; border-radius: 999px;
+      font: 700 10px sans-serif; color: #fff; background: rgba(2, 6, 23, 0.8); pointer-events: none; }
+    body.multi #telemetry-section, body.multi #pip-window { display: none !important; }
+    body.multi #camera-viewport .top-32, body.multi #three-viewport .top-32 { display: none; }
+    body.multi #ortho-2d-viewport .glass-panel { padding: 2px; border-radius: 12px; }
+    body.multi #ortho-2d-viewport .glass-panel > *:not(:nth-child(3)) { display: none; }
+    body.multi #ortho-2d-viewport .glass-panel > :nth-child(3) { margin: 0; flex: 1; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       touch-action: manipulation;
@@ -83,7 +91,7 @@
         <div id="status-indicator" class="w-2.5 h-2.5 rounded-full bg-amber-500 status-pulse shrink-0"></div>
         <span class="text-[11px] font-bold tracking-wider uppercase text-sky-400 truncate">Hybrid SLAM</span>
         <span id="app-build-ver" class="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-cyan-950 text-cyan-300 border border-cyan-400/50 shrink-0">
-          v2026.12.25-1430
+          v2026.12.25-1451
         </span>
       </div>
       <div class="flex items-center space-x-1.5 shrink-0">
@@ -99,7 +107,7 @@
     </div>
 
     <!-- 3-Mode Segmented Switcher: カメラ / 3Dマップ / 2Dマップ -->
-    <div class="grid grid-cols-4 bg-slate-900/95 p-1 rounded-2xl border border-white/15 gap-1">
+    <div class="grid grid-cols-5 bg-slate-900/95 p-1 rounded-2xl border border-white/15 gap-1">
       <button id="seg-btn-camera" class="py-1.5 px-2 rounded-xl text-xs font-bold bg-sky-500 text-white shadow transition-all flex items-center justify-center gap-1">
         <i class="fa-solid fa-camera text-[11px]"></i>
         <span>カメラ</span>
@@ -115,6 +123,10 @@
       <button id="seg-btn-geo" class="py-1.5 px-2 rounded-xl text-xs font-bold text-slate-300 hover:text-white transition-all flex items-center justify-center gap-1">
         <i class="fa-solid fa-earth-asia text-[11px]"></i>
         <span>地図</span>
+      </button>
+      <button id="seg-btn-multi" class="py-1.5 px-2 rounded-xl text-xs font-bold text-slate-300 hover:text-white transition-all flex items-center justify-center gap-1">
+        <i class="fa-solid fa-table-cells-large text-[11px]"></i>
+        <span>同時</span>
       </button>
     </div>
   </header>
@@ -284,7 +296,7 @@
   </main>
 
   <!-- BOTTOM CURRENT LOCATION & TILT TELEMETRY CARD -->
-  <section class="absolute bottom-20 left-3.5 right-3.5 z-30 pointer-events-none">
+  <section id="telemetry-section" class="absolute bottom-20 left-3.5 right-3.5 z-30 pointer-events-none">
     <div class="glass-panel p-2.5 rounded-3xl pointer-events-auto shadow-2xl border border-white/15 space-y-2">
 
       <div class="flex items-center justify-between px-1">
@@ -362,9 +374,9 @@
      * - Metric LiDAR depth anchor initialization (0.3m - 5.5m effective range, 1.45x PnP weight, auto floor Y)
      * - Pure-Rotation / Zero-Velocity Update (ZUPT) constraint eliminating backward (+Z) drift
      * - Three-Mode Navigation ('camera', '3d', '2d') & 2400x2400 Top-Down Nadir Orthomosaic Export
-     * Version: v2026.12.25-1430
+     * Version: v2026.12.25-1451
      */
-    const APP_BUILD_VERSION = "v2026.12.25-1430";
+    const APP_BUILD_VERSION = "v2026.12.25-1451";
 
     // Pinhole Camera Intrinsics (iPhone Rear Wide ~68 deg horizontal FOV)
     let PROC_WIDTH = 320;
@@ -487,6 +499,7 @@
     const segBtn3D = document.getElementById('seg-btn-3d');
     const segBtn2D = document.getElementById('seg-btn-2d');
     const segBtnGeo = document.getElementById('seg-btn-geo');
+    const segBtnMulti = document.getElementById('seg-btn-multi');
     const geoViewport = document.getElementById('geo-viewport');
 
     const btnToggleLidar = document.getElementById('btn-toggle-lidar');
@@ -661,8 +674,8 @@
       const width = window.innerWidth;
       const height = window.innerHeight;
 
-      trackingCanvas.width = width;
-      trackingCanvas.height = height;
+      trackingCanvas.width = trackingCanvas.clientWidth || width;
+      trackingCanvas.height = trackingCanvas.clientHeight || height;
 
       if (renderer3D && camera3D) {
         const containerW = threeCanvasContainer.clientWidth || width;
@@ -794,6 +807,7 @@
       segBtn3D.addEventListener('click', () => setViewMode('3d'));
       segBtn2D.addEventListener('click', () => setViewMode('2d'));
       segBtnGeo.addEventListener('click', () => setViewMode('geo'));
+      segBtnMulti.addEventListener('click', () => setViewMode('multi'));
 
       // Bottom Dock "2D地図保存" opens 2D Map view & triggers PNG download
       btnOpenMapExport.addEventListener('click', () => {
@@ -962,11 +976,11 @@
     function setViewMode(mode) {
       state.viewMode = mode;
       updateViewportLayout();
-      if (mode === 'geo') {
+      if (mode === 'geo' || mode === 'multi') {
         initGeoMap();
         setTimeout(() => { if (geo.map) geo.map.invalidateSize(); updateGeoMap(true); }, 400);
       }
-      if (mode === '2d') {
+      if (mode === '2d' || mode === 'multi') {
         map2d.at = 0;
         syncMap2dButtons();
       }
@@ -982,7 +996,33 @@
       segBtn3D.className = state.viewMode === '3d' ? activeBtnClass : inactiveBtnClass;
       segBtn2D.className = state.viewMode === '2d' ? activeBtnClass : inactiveBtnClass;
       segBtnGeo.className = state.viewMode === 'geo' ? activeBtnClass : inactiveBtnClass;
+      segBtnMulti.className = state.viewMode === 'multi' ? activeBtnClass : inactiveBtnClass;
+      document.body.classList.toggle('multi', state.viewMode === 'multi');
+      const allViewports = [cameraViewport, threeViewport, ortho2DViewport, geoViewport];
       geoViewport.className = (state.viewMode === 'geo' ? 'absolute inset-0 w-full h-full z-10 opacity-100 pointer-events-auto' : 'absolute inset-0 w-full h-full z-0 opacity-0 pointer-events-none') + ' transition-opacity duration-300 bg-slate-950 pt-28 pb-48 px-3.5';
+      if (state.viewMode === 'multi') {
+        // 4画面を2x2で同時表示(カメラ・3D・2D・地図)
+        pipWindow.classList.add('hidden');
+        if (!cameraViewport.contains(videoElem)) cameraViewport.insertBefore(videoElem, trackingCanvas);
+        if (!threeViewport.contains(threeCanvasContainer)) threeViewport.insertBefore(threeCanvasContainer, threeViewport.firstChild);
+        const cells = [[0, 0, 'カメラ'], [0, 1, '3Dマップ'], [1, 0, '2Dマップ'], [1, 1, '地図']];
+        allViewports.forEach((v, i) => {
+          const [r, c, name] = cells[i];
+          v.className = 'absolute z-10 opacity-100 pointer-events-auto overflow-hidden rounded-xl border border-white/20 bg-slate-950' + (v === ortho2DViewport ? ' flex flex-col' : '');
+          Object.assign(v.style, { left: c ? 'calc(50% + 3px)' : '6px', width: 'calc(50% - 9px)',
+            top: r ? 'calc(7rem + (100% - 12.5rem) / 2 + 3px)' : '7rem', height: 'calc((100% - 12.5rem) / 2 - 3px)' });
+          if (!v.querySelector('.multi-label')) {
+            const lb = document.createElement('div'); lb.className = 'multi-label'; lb.textContent = name; v.appendChild(lb);
+          }
+        });
+        setTimeout(() => {
+          resizeCanvases();
+          if (geo.map) geo.map.invalidateSize();
+          ensureVideoPlaying();
+        }, 350);
+        return;
+      }
+      allViewports.forEach(v => v.removeAttribute('style'));
 
       if (state.viewMode === 'camera') {
         cameraViewport.className = "absolute inset-0 w-full h-full z-10 opacity-100 pointer-events-auto transition-opacity duration-300";
@@ -1240,14 +1280,14 @@
         runVisualInertialOdometry(procCtx.getImageData(0, 0, PROC_WIDTH, PROC_HEIGHT), frameDt);
       }
       maybeCaptureOrthoKeyframe(now);
-      if (state.viewMode === '2d' && now - map2d.at > 100) {
+      if ((state.viewMode === '2d' || state.viewMode === 'multi') && now - map2d.at > 100) {
         map2d.at = now;
         drawTopDownMap(exportMapCtx, exportMapCanvas.width / 1200);
       }
 
       render2DCameraFeaturesOverlay();
       // カメラモードの小窓も約15fpsで更新する
-      if (state.viewMode === '3d' || (state.viewMode === 'camera' && now - (vo.pipAt || 0) > 66)) {
+      if (state.viewMode === '3d' || state.viewMode === 'multi' || (state.viewMode === 'camera' && now - (vo.pipAt || 0) > 66)) {
         vo.pipAt = now;
         syncRendererSize();
         update3DScene();
@@ -1554,7 +1594,7 @@
     }
 
     function updateGeoMap(force) {
-      if (!geo.map || (state.viewMode !== 'geo' && !force)) return;
+      if (!geo.map || (state.viewMode !== 'geo' && state.viewMode !== 'multi' && !force)) return;
       const msg = gpsEl('geo-msg');
       const ready = georefReady();
       let cur = null;
@@ -2039,7 +2079,7 @@
       if (camStat3D) camStat3D.textContent = triCount;
       if (camStatKf) camStatKf.textContent = state.triangulatedMapPoints.length;
 
-      if (state.viewMode !== 'camera') return;
+      if (state.viewMode !== 'camera' && state.viewMode !== 'multi') return;
 
       const scaleX = Math.max(width / PROC_WIDTH, height / PROC_HEIGHT);
       const scaleY = scaleX;

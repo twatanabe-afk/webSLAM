@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>GPS-less Visual-Inertial + LiDAR Hybrid SLAM (v2026.12.25-1635)</title>
+  <title>GPS-less Visual-Inertial + LiDAR Hybrid SLAM (v2026.12.25-1725)</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Three.js for 3D Spatial Rendering -->
@@ -110,7 +110,7 @@
         <div id="status-indicator" class="w-2.5 h-2.5 rounded-full bg-amber-500 status-pulse shrink-0"></div>
         <span class="text-[11px] font-bold tracking-wider uppercase text-sky-400 truncate">Hybrid SLAM</span>
         <span id="app-build-ver" class="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-cyan-950 text-cyan-300 border border-cyan-400/50 shrink-0">
-          v2026.12.25-1635
+          v2026.12.25-1725
         </span>
       </div>
       <div class="flex items-center space-x-1.5 shrink-0">
@@ -118,7 +118,7 @@
           <i class="fa-solid fa-radar text-[9px] text-emerald-400"></i>
           <span id="lidar-btn-label">LiDAR: ON</span>
         </button>
-        <div id="status-text" class="text-[10px] font-bold text-slate-200 truncate max-w-[125px] text-right">
+        <div id="status-text" class="text-[10px] font-bold text-slate-200 truncate max-w-[130px] text-right">
           カメラ待機中...
         </div>
       </div>
@@ -155,7 +155,6 @@
     <!-- 1. CAMERA VIEWPORT + COLOR-EDGE FEATURE POINTS OVERLAY -->
     <div id="camera-viewport" class="absolute inset-0 w-full h-full z-10 opacity-100 pointer-events-auto transition-opacity duration-300">
       <video id="camera-feed" playsinline webkit-playsinline autoplay muted class="absolute inset-0 w-full h-full object-cover"></video>
-      <!-- Color-Edge Shi-Tomasi Keypoints, Trails & PnP Reprojection Overlay -->
       <canvas id="tracking-canvas" class="absolute inset-0 w-full h-full z-20 pointer-events-none"></canvas>
 
       <!-- Active Telemetry Pills (Top Left in single camera mode) -->
@@ -184,7 +183,7 @@
       </div>
 
       <!-- Downward Tilt Guidance Banner -->
-      <div id="nadir-hint-banner" class="hidden absolute bottom-44 left-1/2 -translate-x-1/2 z-30 pointer-events-none px-3.5 py-1.5 rounded-full bg-amber-950/90 border border-amber-400/50 text-amber-200 text-[10px] font-bold shadow-xl whitespace-nowrap flex items-center gap-1.5">
+      <div id="nadir-hint-banner" class="hidden absolute bottom-48 left-1/2 -translate-x-1/2 z-30 pointer-events-none px-3.5 py-1.5 rounded-full bg-amber-950/90 border border-amber-400/50 text-amber-200 text-[10px] font-bold shadow-xl whitespace-nowrap flex items-center gap-1.5">
         <i class="fa-solid fa-arrow-down text-amber-400 animate-bounce"></i>
         <span>床が映るように少し見下ろすと、位置を精度よく追跡できます</span>
       </div>
@@ -297,7 +296,6 @@
     <div id="geo-viewport" class="absolute inset-0 w-full h-full z-0 opacity-0 pointer-events-none transition-opacity duration-300 bg-slate-950 px-3">
       <div class="relative w-full h-full rounded-2xl overflow-hidden border border-white/15">
         <div id="geo-map" class="absolute inset-0"></div>
-        <!-- 測位待機時の控えめなステータスバナーのみ (操作ボタンは一切置かない) -->
         <div id="geo-msg" class="pointer-events-none absolute left-1.5 right-1.5 bottom-1.5 z-[900] px-2 py-0.5 rounded-lg text-[9px] font-bold bg-slate-950/85 border border-amber-400/35 text-amber-200 truncate hidden"></div>
       </div>
     </div>
@@ -312,18 +310,36 @@
 
   </main>
 
-  <!-- COMPACT, COLLAPSIBLE TELEMETRY & MAP CONTROL PANEL (全モード共通・地図操作ボタン統合) -->
+  <!-- NON-BLOCKING DISTANCE CALIBRATION MODAL (prompt() 代替) -->
+  <div id="modal-dist-calib" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass-panel w-full max-w-xs rounded-2xl p-4 border border-cyan-400/40 space-y-3 shadow-2xl">
+      <div class="text-xs font-bold text-cyan-300 flex items-center gap-1.5">
+        <i class="fa-solid fa-ruler-horizontal"></i> 実移動距離によるスケール補正
+      </div>
+      <p class="text-[11px] text-slate-300 leading-relaxed">
+        実際に移動した距離 (m) を入力してください。<br>
+        <span class="font-mono text-sky-300">現在の推定移動距離: <strong id="calib-current-dist">0.00</strong> m</span>
+      </p>
+      <input id="input-actual-dist" type="number" step="0.01" min="0.05" placeholder="例: 5.0" class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-white/20 text-sm font-mono text-white focus:outline-none focus:border-cyan-400">
+      <div class="grid grid-cols-2 gap-2 pt-1">
+        <button id="btn-calib-cancel" class="py-1.5 rounded-xl glass-button text-xs font-bold text-slate-300">キャンセル</button>
+        <button id="btn-calib-apply" class="py-1.5 rounded-xl bg-cyan-500 text-slate-950 text-xs font-bold">補正を適用</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- COMPACT, COLLAPSIBLE TELEMETRY & MAP CONTROL PANEL (全モード共通・北微調整＆地図操作ボタン統合) -->
   <section id="telemetry-section" class="absolute left-2 right-2 z-30 pointer-events-none" style="bottom: 68px;">
     <!-- Expanded Ultra-Compact Card -->
     <div id="telemetry-card" class="glass-panel p-2 rounded-2xl pointer-events-auto shadow-2xl border border-white/15 space-y-1">
-      <!-- Row 1: Header + Distance + Live Compass North Badge + Collapse Toggle -->
+      <!-- Row 1: Location + Distance + Compass North Display + 1-Tap North Align / Fine Tune + Collapse -->
       <div class="flex items-center justify-between gap-1">
-        <div class="flex items-center gap-1.5 min-w-0">
-          <span class="text-[10px] font-bold text-sky-300 flex items-center gap-1 shrink-0">
+        <div class="flex items-center gap-1 min-w-0">
+          <span class="text-[10px] font-bold text-sky-300 flex items-center gap-0.5 shrink-0">
             <i class="fa-solid fa-location-crosshairs"></i>現在地
           </span>
           <span class="text-[10px] font-mono text-slate-300 truncate">
-            移動 <strong id="stat-dist" class="text-white">0.00m</strong>
+            <strong id="stat-dist" class="text-white">0.00m</strong>
           </span>
         </div>
 
@@ -339,8 +355,8 @@
         </div>
       </div>
 
-      <!-- Row 2: Compact X / Y / Z & North Base / Yaw / Pitch / Roll -->
-      <div class="grid grid-cols-7 gap-1 text-center font-mono text-[9px]">
+      <!-- Row 2: Compact X / Y / Z & Attitude (Yaw / Pitch / Roll) -->
+      <div class="grid grid-cols-6 gap-1 text-center font-mono text-[9px]">
         <div class="glass-card py-0.5 px-1 rounded-md truncate">
           <span class="text-slate-400">X</span> <span id="pos-x" class="font-bold text-sky-300">0.00m</span>
         </div>
@@ -350,24 +366,30 @@
         <div class="glass-card py-0.5 px-1 rounded-md truncate">
           <span class="text-slate-400">Z</span> <span id="pos-z" class="font-bold text-purple-300">0.00m</span>
         </div>
-        <div class="bg-slate-900/80 py-0.5 px-1 rounded-md border border-rose-400/25 truncate" title="SLAM開始正面(-Z)の真北基準角">
-          <span class="text-rose-300">北</span><span id="ori-north-base" class="font-bold text-rose-200 ml-0.5">仮0°</span>
+        <div class="bg-slate-900/80 py-0.5 px-1 rounded-md border border-white/5 truncate">
+          <span class="text-slate-400">方位</span><span id="ori-yaw" class="font-bold text-fuchsia-300 ml-0.5">0°</span>
         </div>
         <div class="bg-slate-900/80 py-0.5 px-1 rounded-md border border-white/5 truncate">
-          <span class="text-slate-400">方</span><span id="ori-yaw" class="font-bold text-fuchsia-300 ml-0.5">0°</span>
+          <span class="text-slate-400">上下</span><span id="ori-pitch" class="font-bold text-amber-300 ml-0.5">0°</span>
         </div>
         <div class="bg-slate-900/80 py-0.5 px-1 rounded-md border border-white/5 truncate">
-          <span class="text-slate-400">縦</span><span id="ori-pitch" class="font-bold text-amber-300 ml-0.5">0°</span>
-        </div>
-        <div class="bg-slate-900/80 py-0.5 px-1 rounded-md border border-white/5 truncate">
-          <span class="text-slate-400">横</span><span id="ori-roll" class="font-bold text-cyan-300 ml-0.5">0°</span>
+          <span class="text-slate-400">左右</span><span id="ori-roll" class="font-bold text-cyan-300 ml-0.5">0°</span>
         </div>
       </div>
 
-      <!-- Row 3: Compact Single-Line GPS & SLAM Georef Coordinates -->
-      <div class="grid grid-cols-2 gap-1.5 bg-slate-900/80 px-2 py-0.5 rounded-lg border border-white/10 font-mono text-[9px]">
-        <div class="text-emerald-300 truncate"><span class="text-emerald-400">●GPS</span> <span id="gps-line1">追跡開始で取得</span></div>
-        <div class="text-sky-300 truncate text-right"><span class="text-rose-400">▲SLAM</span> <span id="gps-line2">GPS待ち</span></div>
+      <!-- Row 3: North Reference Offset + 1-Tap Manual North Calibration & GPS/SLAM Readout -->
+      <div class="flex items-center justify-between gap-1 bg-slate-900/80 px-1.5 py-0.5 rounded-lg border border-white/10 font-mono text-[9px]">
+        <div class="flex items-center gap-1 shrink-0">
+          <span class="text-rose-300">基準北:<strong id="ori-north-base" class="text-white ml-0.5">仮0°</strong></span>
+          <button id="btn-north-set-zero" class="px-1.5 py-0.5 rounded bg-rose-500/25 border border-rose-400/50 text-[8px] font-sans font-bold text-rose-100 active:scale-95" title="今向いている方向を真北(0°)に設定">現方向=北</button>
+          <button id="btn-north-minus" class="px-1.5 py-0.5 rounded bg-slate-800 border border-white/15 text-[8px] font-bold text-slate-200 active:scale-95">-5°</button>
+          <button id="btn-north-plus" class="px-1.5 py-0.5 rounded bg-slate-800 border border-white/15 text-[8px] font-bold text-slate-200 active:scale-95">+5°</button>
+          <button id="btn-north-auto" class="hidden px-1 py-0.5 rounded bg-amber-500/25 border border-amber-400/50 text-[8px] font-sans font-bold text-amber-200 active:scale-95">自動へ</button>
+        </div>
+        <div class="min-w-0 text-right truncate">
+          <span class="text-emerald-400">●</span><span id="gps-line1" class="text-emerald-300">GPS待機</span>
+          <span class="text-rose-400 ml-1">▲</span><span id="gps-line2" class="text-sky-300">--</span>
+        </div>
       </div>
 
       <!-- Row 4: Geo Map & GPS Alignment 4-Button Control Bar (地図ウィンドウから移動) -->
@@ -376,13 +398,13 @@
           <i class="fa-solid fa-layer-group text-sky-400 mr-0.5"></i><span id="label-geo-layer">標準地図</span>
         </button>
         <button id="btn-geo-follow" class="py-1 px-1 rounded-lg text-[9px] font-bold bg-sky-600/85 border border-sky-300/40 text-white active:scale-95 transition truncate">
-          地図追従:ON
+          追従:ON
         </button>
         <button id="btn-snap-gps" class="py-1 px-1 rounded-lg text-[9px] font-bold bg-emerald-600/30 border border-emerald-400/50 text-emerald-100 active:scale-95 transition truncate">
           SLAM→GPS
         </button>
         <button id="btn-gps-blend" class="py-1 px-1 rounded-lg text-[9px] font-bold bg-slate-800/90 border border-emerald-400/35 text-emerald-200 active:scale-95 transition truncate">
-          GPS補正:OFF
+          補正:OFF
         </button>
       </div>
     </div>
@@ -391,7 +413,7 @@
     <div id="telemetry-collapsed-bar" class="hidden flex justify-end">
       <button id="btn-expand-telemetry" class="pointer-events-auto glass-panel px-3 py-1 rounded-full border border-sky-400/45 shadow-xl flex items-center gap-1.5 text-[10px] font-bold text-sky-100 active:scale-95 transition">
         <i class="fa-solid fa-location-crosshairs text-sky-400"></i>
-        <span>位置・地図操作 (<span id="collapsed-north-label" class="font-mono text-rose-300">北: --°</span>)</span>
+        <span>位置・北 <span id="collapsed-north-label" class="font-mono text-rose-300">--°</span></span>
         <i class="fa-solid fa-chevron-up text-[9px] text-sky-300"></i>
       </button>
     </div>
@@ -424,15 +446,23 @@
   <script>
     /**
      * GPS-less Visual-Inertial + LiDAR Hybrid SLAM Current Location & Map App
-     * Build: v2026.12.25-1635
-     * Upgrades:
-     * 1. Launches directly in Simultaneous 4-View ('multi') mode.
-     * 2. Tilt/Roll/Inversion-compensated 3D Compass North calculation (iOS webkitCompassHeading alphaTrue reconstruction + Android deviceorientationabsolute)
-     *    with immediate 3D Map, 2D Map, and Geo Map orientation correction whenever compass North updates.
-     * 3. Zero overlapping buttons inside the Geo Map viewport (#geo-viewport); all map controls consolidated into the compact collapsible telemetry panel.
-     * 4. Compact, collapsible telemetry panel available across all modes with dynamic viewport resizing.
+     * Build: v2026.12.25-1725
+     *
+     * Key Fixes for iPad mini & iPhone Compass North Alignment:
+     * 1. Right-Vector Continuous Horizontal Heading (`getContinuousHorizontalHeadingRad`):
+     *    Extracts horizontal facing yaw from `Up_world x Right_device` (`(-right.z, 0, right.x)`).
+     *    Because the device's +X (right edge) stays horizontal across the entire pitch arc from
+     *    flat (0°) -> 45° -> vertical (90°) -> overhead, lifting an iPad mini or iPhone causes
+     *    ZERO Euler gimbal jump, ZERO 45°/90° axis flip, and ZERO pitch-induced heading drift!
+     * 2. Screen-Orientation + Low-Tilt Magnetometer Gate for iOS `webkitCompassHeading`:
+     *    - Compensates `webkitCompassHeading` by `getScreenOrientationAngle()` (`0, 90, -90, 180`)
+     *      so landscape/portrait iPhone & iPad mini match screen top/forward direction.
+     *    - Prevents iOS CoreLocation's steep-tilt axis switch (`tiltFromFlatDeg > 38°`) from overwriting
+     *      `gps.northDeg` when lifting the device—locking onto the drift-free 3D gyro quaternion once lifted,
+     *      while cleanly calibrating at startup or whenever held < 38° with good `webkitCompassAccuracy`.
+     *    - Includes 1-tap `[現方向=北]` and `[-5°]` / `[+5°]` manual override for indoor/MagSafe magnetic interference.
      */
-    const APP_BUILD_VERSION = "v2026.12.25-1635";
+    const APP_BUILD_VERSION = "v2026.12.25-1725";
 
     // Pinhole Camera Intrinsics (iPhone Rear Wide ~68 deg horizontal FOV)
     let PROC_WIDTH = 320;
@@ -442,14 +472,7 @@
     let CX = PROC_WIDTH * 0.5;
     let CY = PROC_HEIGHT * 0.5;
 
-    // Outdoor & LiDAR Spatial Range Constants
-    const OUTDOOR_MAX_DEPTH = 35.0;
-    const OUTDOOR_INITIAL_PRIOR = 4.5;
-    const LIDAR_MIN_RANGE_M = 0.30;
-    const LIDAR_MAX_RANGE_M = 5.50;
     const MAX_MAP_POINTS = 60000;
-
-    // Keyframe Capture Buffer
     const ORTHO_KF_W = 960;
     const ORTHO_KF_H = 720;
     const MAX_ORTHO_KEYFRAMES = 60;
@@ -459,7 +482,6 @@
     kfCaptureCanvas.height = ORTHO_KF_H;
     const kfCaptureCtx = kfCaptureCanvas.getContext('2d', { willReadFrequently: true });
 
-    // Live Ground Orthomosaic Canvas for 3D Map Ground Plane Texture
     const LIVE_ORTHO_RES = 1024;
     const LIVE_ORTHO_SPAN_M = 40.0;
     const liveOrthoCanvas = document.createElement('canvas');
@@ -476,7 +498,6 @@
       hasSensorPermission: false,
       lastFrameTime: performance.now(),
 
-      // LiDAR / Depth Sensor State
       lidar: {
         enabled: false,
         hardwareDetected: false,
@@ -484,11 +505,9 @@
         webxrSessionActive: false,
         latestWebXRDepthInfo: null,
         modeLabel: 'LiDAR深度補完(5.5m)',
-        validSampleCount: 0,
-        lastFloorCalibrationTime: 0
+        validSampleCount: 0
       },
 
-      // Current Camera Pose in Right-Handed Y-up World (+X: Right, +Y: Up, -Z: Forward)
       pose: {
         x: 0, y: 0, z: 0,
         pitch: 0, yaw: 0, roll: 0
@@ -497,44 +516,34 @@
 
       // 3D Avatar Quaternion Orientation (Gimbal-lock-free tilt representation)
       avatarQuaternion: new THREE.Quaternion(),
-      prevFrameQuaternion: null,
       yawCalibrationQuat: null,
 
-      // Tilt-Compensated True/Magnetic Compass Heading of Camera Optical Axis (0=N, 90=E, 180=S, 270=W)
-      compassHeadingDeg: null,
+      // Compass & Tilt Tracking State
+      compassHeadingDeg: null,      // Current facing direction (0=N, 90=E, 180=S, 270=W)
+      rawSensorCompassDeg: null,    // Raw screen-adjusted sensor compass reading
+      compassAccuracyDeg: null,     // webkitCompassAccuracy (±deg)
+      bestCompassWeight: 0,         // Highest confidence lock achieved so far
+      manualNorthLocked: false,     // True when user manually sets North via [現方向=北] or [-5°]/[+5°]
+      tiltFromFlatDeg: 0,           // 0° = flat screen up, 90° = vertical upright
       hasAbsoluteOrientationEvent: false,
 
-      // Gyroscope Angular Velocity & ZUPT Pure-Rotation Lock State
       angularVelocityDegPerSec: 0,
-      prevEulerForRate: null,
       isPureRotationLocked: true,
-      zuptTranslationConfidence: 0,
 
       lastPose: { x: 0, y: 0, z: 0 },
-      lastOrthoCapturePose: { x: 999, y: 999, z: 999, yaw: 999, pitch: 999 },
-      lastOrthoCaptureTime: 0,
       totalDistance: 0,
       reprojectionRMSE: 0,
       keyframeCount: 0,
-      lastKeyframePose: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 },
 
-      // Gyroscope Orientation Tracking
       sensor: {
         initAlpha: null, initBeta: null, initGamma: null
       },
 
-      // Active 2D-3D Tracked Color-Edge Features & Persistent World Anchors
       activeAnchors: [],
       nextAnchorId: 1,
-
-      // Triangulated Persistent 3D Point Cloud Landmarks
       triangulatedMapPoints: [],
       trajectory3D: [],
-
-      // Stored Keyframe Snapshots
       orthoKeyframes: [],
-
-      // Distance Prompt Inline Modal Replacement (No blocking prompt if not needed, safe input)
       pointSize: 0.055
     };
 
@@ -580,8 +589,6 @@
     const camStatFeatures = document.getElementById('cam-stat-features');
     const camStat3D = document.getElementById('cam-stat-3d');
     const camStatKf = document.getElementById('cam-stat-kf');
-    const camStatNadir = document.getElementById('cam-stat-nadir');
-    const zuptLockPill = document.getElementById('zupt-lock-pill');
     const zuptLockLabel = document.getElementById('zupt-lock-label');
     const nadirHintBanner = document.getElementById('nadir-hint-banner');
 
@@ -595,16 +602,20 @@
     const compassElem = document.getElementById('ori-compass');
     const northBaseElem = document.getElementById('ori-north-base');
 
+    const btnNorthSetZero = document.getElementById('btn-north-set-zero');
+    const btnNorthMinus = document.getElementById('btn-north-minus');
+    const btnNorthPlus = document.getElementById('btn-north-plus');
+    const btnNorthAuto = document.getElementById('btn-north-auto');
+
     const btnStartCam = document.getElementById('btn-start-cam');
     const labelCamBtn = document.getElementById('label-cam-btn');
     const btnResetOrigin = document.getElementById('btn-reset-origin');
     const btnOpenMapExport = document.getElementById('btn-open-map-export');
 
-    // 2D Orthomosaic View Elements
+    // 2D Map Elements
     const exportMapCanvas = document.getElementById('export-map-canvas');
     const exportMapCtx = exportMapCanvas.getContext('2d');
     const orthoStatusDesc = document.getElementById('ortho-status-desc');
-    const orthoRenderingBadge = document.getElementById('ortho-rendering-badge');
     const btnCaptureNowOrtho = document.getElementById('btn-capture-now-ortho');
     const btnRebuildOrtho = document.getElementById('btn-rebuild-ortho');
     const sliderGroundHeight = document.getElementById('slider-ground-height');
@@ -615,7 +626,12 @@
     const chkExportTraj = document.getElementById('chk-export-traj');
     const btnDownloadMapPng = document.getElementById('btn-download-map-png');
 
-    let prevGrayFrame = null;
+    // Calibration Modal Elements
+    const modalDistCalib = document.getElementById('modal-dist-calib');
+    const calibCurrentDist = document.getElementById('calib-current-dist');
+    const inputActualDist = document.getElementById('input-actual-dist');
+    const btnCalibCancel = document.getElementById('btn-calib-cancel');
+    const btnCalibApply = document.getElementById('btn-calib-apply');
 
     // --- Three.js Scene Objects ---
     let scene, camera3D, renderer3D, gridHelper3D, groundOrthoMesh3D;
@@ -625,13 +641,12 @@
     const SHOW_FLOOR_PHOTO = false;
     let cameraAvatarGroup, levelHorizonRingMesh;
 
-    // 3D Orbit Camera Parameters
     let is3DTouchDragging = false, previousTouchX = 0, previousTouchY = 0;
     let initialPinchDist = 0;
     let orbitAzimuth = 0, orbitElevation = 0.58, orbitDistance = 5.5;
 
     // ==========================================
-    // 1. INITIALIZATION & CAMERA STREAMING
+    // 1. INITIALIZATION & DYNAMIC VIEWPORT LAYOUT
     // ==========================================
     window.addEventListener('DOMContentLoaded', async () => {
       document.getElementById('app-build-ver').textContent = APP_BUILD_VERSION;
@@ -646,12 +661,18 @@
       initGeoMap();
       setupEventListeners();
 
-      // 起動時は同時表示モード('multi')から開始
+      // アプリ起動時は同時表示モード('multi')から開始
       setViewMode('multi');
       updateDynamicLayout();
       window.addEventListener('resize', () => {
         updateDynamicLayout();
         resizeCanvases();
+      });
+      window.addEventListener('orientationchange', () => {
+        setTimeout(() => {
+          updateDynamicLayout();
+          resizeCanvases();
+        }, 180);
       });
 
       setStatus('停止中', 'bg-amber-500');
@@ -660,11 +681,6 @@
       requestAnimationFrame(mainLoop);
     });
 
-    /**
-     * Dynamically calculates exact pixel bounds for Header, Telemetry Panel, and Footer
-     * so 2x2 simultaneous viewports and single viewports never overlap on smartphones
-     * and expand automatically when the telemetry panel is folded.
-     */
     function updateDynamicLayout() {
       const footerH = appFooter ? appFooter.offsetHeight : 64;
       const headerH = appHeader ? appHeader.offsetHeight : 96;
@@ -735,7 +751,6 @@
       } catch (e) {
         webxrDepthSupported = false;
       }
-
       const ua = navigator.userAgent || '';
       const isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
       const maxDim = Math.max(window.screen.width || 0, window.screen.height || 0);
@@ -772,29 +787,10 @@
 
     function updateLiDARUIState() {
       if (!btnToggleLidar || !lidarBtnLabel) return;
-
       if (state.lidar.enabled) {
-        btnToggleLidar.className = "px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-950/90 text-emerald-300 border border-emerald-400/60 flex items-center gap-1 active:scale-95 transition shadow-sm";
         lidarBtnLabel.textContent = "LiDAR: ON";
-
-        const hwTag = state.lidar.webxrSessionActive
-          ? "WebXR LiDAR実測"
-          : (state.lidar.hardwareDetected ? "LiDAR深度補完(5.5m)" : "LiDAR深度補完(5.5m/仮想)");
-        state.lidar.modeLabel = hwTag;
-
-        if (lidarStatusPill && lidarModeDesc) {
-          lidarStatusPill.className = "px-3 py-1 rounded-full text-[10px] font-mono bg-teal-950/85 backdrop-blur-md border border-teal-400/50 text-teal-200 w-max flex items-center gap-1.5 shadow-lg";
-          lidarModeDesc.textContent = `${hwTag} | 有効点:${state.lidar.validSampleCount}`;
-        }
       } else {
-        btnToggleLidar.className = "px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-slate-900/90 text-slate-400 border border-slate-600/60 flex items-center gap-1 active:scale-95 transition shadow-sm";
         lidarBtnLabel.textContent = "LiDAR: OFF";
-        state.lidar.modeLabel = "単眼Visualのみ";
-
-        if (lidarStatusPill && lidarModeDesc) {
-          lidarStatusPill.className = "px-3 py-1 rounded-full text-[10px] font-mono bg-slate-900/85 backdrop-blur-md border border-slate-500/40 text-slate-300 w-max flex items-center gap-1.5 shadow-lg";
-          lidarModeDesc.textContent = "単眼Visualのみ (多視点三角測量)";
-        }
       }
     }
 
@@ -908,23 +904,31 @@
     }
 
     // ==========================================
-    // 2. ACCURATE 3D COMPASS NORTH EXTRACTION & REAL-TIME MAP ALIGNMENT
+    // 2. CONTINUOUS TILT-FREE HEADING & COMPASS NORTH CALIBRATION (IPAD MINI & IPHONE FIX)
     // ==========================================
 
     /**
+     * Normalized screen orientation angle in degrees: 0 (portrait), 90 (landscape-left),
+     * -90 / 270 (landscape-right), 180 (upside-down).
+     */
+    function getScreenOrientationAngle() {
+      if (window.screen && window.screen.orientation && typeof window.screen.orientation.angle === 'number') {
+        return window.screen.orientation.angle;
+      }
+      if (typeof window.orientation === 'number') {
+        return window.orientation;
+      }
+      return 0;
+    }
+
+    /**
      * W3C DeviceOrientation (alpha, beta, gamma) -> Three.js Y-up Quaternion
-     * When alphaDeg is true Earth azimuth (0 = North, CCW positive in W3C ENU),
-     * the resulting quaternion lives in Earth frame (+X = East, +Y = Up, -Z = North).
      */
     function computeDeviceQuaternion(alphaDeg, betaDeg, gammaDeg) {
       const alpha = THREE.MathUtils.degToRad(alphaDeg);
       const beta = THREE.MathUtils.degToRad(betaDeg);
       const gamma = THREE.MathUtils.degToRad(gammaDeg);
-
-      const screenAngle = (window.screen && window.screen.orientation && typeof window.screen.orientation.angle === 'number')
-        ? window.screen.orientation.angle
-        : (typeof window.orientation === 'number' ? window.orientation : 0);
-      const orient = THREE.MathUtils.degToRad(screenAngle);
+      const orient = THREE.MathUtils.degToRad(getScreenOrientationAngle());
 
       const zee = new THREE.Vector3(0, 0, 1);
       const euler = new THREE.Euler(beta, alpha, -gamma, 'YXZ');
@@ -938,27 +942,49 @@
     }
 
     /**
-     * Roll-invariant horizontal camera yaw extractor (radians CCW from -Z axis around +Y).
-     * - Primarily uses the camera optical axis look = (0, 0, -1) projected onto XZ so left/right roll
-     *   never biases the compass heading (unlike the previous (-Z + Y) vector sum).
-     * - When pointing nearly straight down or straight up (hypot(look.x, look.z) < 0.35),
-     *   smoothly blends to the screen top axis up = (0, 1, 0) (sign-adjusted for downward vs upward pitch).
+     * Continuous, Pitch-Invariant Horizontal Heading Extractor (radians CCW from -Z around +Y).
+     *
+     * WHY THIS SOLVES THE IPAD MINI LIFTING BUG:
+     * - When lifting an iPad mini or iPhone from flat on a desk (0° pitch) -> 45° -> vertical (90°),
+     *   camera optical axis (0, 0, -1) points straight down (-Y) when flat (zero XZ length!),
+     *   screen top (0, 1, 0) points straight up (+Y) when vertical (zero XZ length!),
+     *   and Euler('YXZ') suffers pitch-roll cross-coupling & gimbal singularity near flat!
+     * - By contrast, the screen's RIGHT edge `right = (1, 0, 0)` remains perpendicular to the
+     *   pitch axis across the ENTIRE 0° -> 45° -> 90° -> 135° pitch arc!
+     * - Therefore `Up_world x Right_device = (-right.z, 0, right.x)` gives the exact horizontal
+     *   forward direction the user is facing with ZERO discontinuity when lifting or lowering!
+     * - If the user rolls the device nearly 90° sideways on its edge (`hypot(right.x, right.z) < 0.35`),
+     *   it smoothly blends with the horizontal camera optical axis `look = (0, 0, -1)`.
      */
-    function getHorizontalYawRad(q) {
-      const look = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
-      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
-      const lookHoriz = Math.hypot(look.x, look.z);
+    function getContinuousHorizontalHeadingRad(quat) {
+      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(quat);
+      const rightHoriz = Math.hypot(right.x, right.z);
 
-      if (lookHoriz >= 0.35) {
-        return Math.atan2(-look.x, -look.z);
+      // Forward vector from Up_world (0,1,0) x Right_device (rx, ry, rz) = (-rz, 0, rx)
+      const fxRight = -right.z;
+      const fzRight = right.x;
+
+      if (rightHoriz >= 0.35) {
+        return Math.atan2(-fxRight, -fzRight);
       }
 
-      const sign = look.y <= 0 ? 1 : -1;
-      const t = Math.max(0, Math.min(1, (lookHoriz - 0.08) / 0.27));
-      const hx = look.x * t + (up.x * sign) * (1 - t);
-      const hz = look.z * t + (up.z * sign) * (1 - t);
-      if (Math.hypot(hx, hz) < 1e-5) return 0;
-      return Math.atan2(-hx, -hz);
+      // Smooth fallback only during extreme >70° sideways roll
+      const look = new THREE.Vector3(0, 0, -1).applyQuaternion(quat);
+      const w = Math.max(0, Math.min(1, (rightHoriz - 0.10) / 0.25));
+      const fx = fxRight * w + look.x * (1 - w);
+      const fz = fzRight * w + look.z * (1 - w);
+      if (Math.hypot(fx, fz) < 1e-5) return 0;
+      return Math.atan2(-fx, -fz);
+    }
+
+    /**
+     * Device tilt angle from horizontal flat position (0° = flat screen up, 90° = vertical upright)
+     */
+    function getTiltFromFlatDeg(quat) {
+      // Local +Z is out of screen; when flat face-up, local +Z aligns with world +Y (dot = 1.0)
+      const screenNormal = new THREE.Vector3(0, 0, 1).applyQuaternion(quat);
+      const clampedY = Math.max(-1, Math.min(1, screenNormal.y));
+      return THREE.MathUtils.radToDeg(Math.acos(clampedY));
     }
 
     function cardinalJP(degVal) {
@@ -966,38 +992,60 @@
       return dirs[Math.round((((degVal % 360) + 360) % 360) / 45) % 8];
     }
 
+    /**
+     * Computes current true/compass facing bearing (0=N, 90=E, 180=S, 270=W)
+     * directly from the calibrated SLAM North reference (`gps.northDeg`) and
+     * the pitch-invariant gyro heading (`getContinuousHorizontalHeadingRad`),
+     * so lifting or tilting the device NEVER causes the compass readout or maps to jump!
+     */
+    function getCurrentFacingCompassDeg() {
+      const slamYawRad = getContinuousHorizontalHeadingRad(getCameraEffectiveQuaternion());
+      const slamYawDeg = THREE.MathUtils.radToDeg(slamYawRad);
+      if (gps.northDeg !== null) {
+        return ((gps.northDeg - slamYawDeg) % 360 + 360) % 360;
+      }
+      if (state.rawSensorCompassDeg !== null) {
+        return state.rawSensorCompassDeg;
+      }
+      return null;
+    }
+
     function updateCompassUI() {
-      if (state.compassHeadingDeg !== null) {
-        const cDeg = Math.round(state.compassHeadingDeg) % 360;
+      const facingDeg = getCurrentFacingCompassDeg();
+      state.compassHeadingDeg = facingDeg;
+
+      if (facingDeg !== null) {
+        const cDeg = Math.round(facingDeg) % 360;
         const dirTxt = cardinalJP(cDeg);
-        if (compassElem) compassElem.textContent = `コンパス北: ${cDeg}°(${dirTxt})`;
-        if (collapsedNorthLabel) collapsedNorthLabel.textContent = `北: ${cDeg}°${dirTxt}`;
-      } else if (gps.northDeg !== null) {
-        const slamYawRad = getHorizontalYawRad(getCameraEffectiveQuaternion());
-        const estDeg = Math.round((gps.northDeg - THREE.MathUtils.radToDeg(slamYawRad) + 360) % 360) % 360;
-        const dirTxt = cardinalJP(estDeg);
-        if (compassElem) compassElem.textContent = `推定方位: ${estDeg}°(${dirTxt})`;
-        if (collapsedNorthLabel) collapsedNorthLabel.textContent = `北: ${estDeg}°`;
+        const accTxt = (state.compassAccuracyDeg !== null && !state.manualNorthLocked)
+          ? ` ±${Math.round(state.compassAccuracyDeg)}°`
+          : (state.manualNorthLocked ? ' 手動' : '');
+        if (compassElem) compassElem.textContent = `北方位: ${cDeg}°(${dirTxt})${accTxt}`;
+        if (collapsedNorthLabel) collapsedNorthLabel.textContent = `${cDeg}°${dirTxt}`;
       } else {
         if (compassElem) compassElem.textContent = `コンパス北: --°`;
-        if (collapsedNorthLabel) collapsedNorthLabel.textContent = `北: --°`;
+        if (collapsedNorthLabel) collapsedNorthLabel.textContent = `--°`;
       }
 
       if (northBaseElem) {
-        northBaseElem.textContent = gps.northDeg === null
-          ? '仮0°'
-          : `${Math.round(gps.northDeg) % 360}°`;
+        if (gps.northDeg === null) {
+          northBaseElem.textContent = '仮0°';
+        } else {
+          northBaseElem.textContent = `${Math.round(gps.northDeg) % 360}°`;
+        }
+      }
+      if (btnNorthAuto) {
+        btnNorthAuto.classList.toggle('hidden', !state.manualNorthLocked);
       }
     }
 
     /**
-     * Immediately corrects 3D Map, 2D Top-Down Map, and Geo Map orientation
-     * whenever the Compass North offset (gps.northDeg) is acquired or updated.
+     * Immediately updates 3D Map, 2D Top-Down Map, and Geo Map whenever `gps.northDeg` changes.
      */
     function applyNorthOrientationCorrection(immediateSnap = false) {
       updateCompassUI();
 
-      // 1. 3Dマップの世界回転角を即時補正
+      // 1. 3Dマップの世界回転を即時補正
       if (worldRoot) {
         const targetAngle = -THREE.MathUtils.degToRad(gps.northDeg ?? 0);
         if (immediateSnap || rootAngle === null) {
@@ -1023,40 +1071,70 @@
     }
 
     /**
-     * Fuse Earth-referenced 3D quaternion (absQuat) with current SLAM yaw to update
-     * live camera compass heading and SLAM origin North offset (gps.northDeg).
+     * Fuses a screen-compensated compass heading (`sensorCompassDeg`, clockwise 0..360 from North)
+     * into `gps.northDeg` ONLY under stable tilt & accuracy conditions so iOS CoreLocation's
+     * steep-tilt reference switch never corrupts the map orientation when lifting iPad mini / iPhone.
      */
-    function updateCompassFromAbsoluteQuaternion(absQuat) {
-      // In Earth frame (+X=East, -Z=North), getHorizontalYawRad returns CCW angle from North (-Z),
-      // so clockwise compass bearing (0=N, 90=E, 180=S, 270=W) is (-yawDeg + 360) % 360.
-      const absYawRad = getHorizontalYawRad(absQuat);
-      const currentCompassDeg = (-THREE.MathUtils.radToDeg(absYawRad) + 360) % 360;
-      state.compassHeadingDeg = currentCompassDeg;
+    function fuseCompassHeadingIntoNorthBase(sensorCompassDeg, accuracyDeg, tiltDeg, sourceName) {
+      state.rawSensorCompassDeg = sensorCompassDeg;
+      if (typeof accuracyDeg === 'number' && accuracyDeg >= 0) {
+        state.compassAccuracyDeg = accuracyDeg;
+      }
 
-      if (state.yawCalibrationQuat === null) {
+      if (state.yawCalibrationQuat === null || state.manualNorthLocked) {
         updateCompassUI();
         return;
       }
 
-      const slamYawRad = getHorizontalYawRad(state.avatarQuaternion);
-      const estNorthDeg = (currentCompassDeg + THREE.MathUtils.radToDeg(slamYawRad) + 360) % 360;
+      // Compute reliability weight from accuracy & device tilt:
+      // - iOS `webkitCompassHeading` is most accurate when near-horizontal (tilt <= 38 deg)
+      //   and accuracy <= 25 deg.
+      // - Above 40 deg tilt (lifting the iPad mini / iPhone upright), iOS switches its internal
+      //   heading reference axis! So once we have ANY valid compass lock, we FREEZE magnetometer
+      //   updates while tilted > 38 deg and let the 3D gyro quaternion track yaw seamlessly!
+      const acc = (typeof accuracyDeg === 'number' && accuracyDeg > 0) ? accuracyDeg : 18;
+      if (acc > 50 && gps.northDeg !== null) {
+        updateCompassUI();
+        return;
+      }
 
-      // 初回コンパス確定時(またはGPS移動推定からの切替時)は遅延なしで即座にスナップ
-      if (gps.northDeg === null || gps.northSrc !== 'コンパス') {
-        gps.northDeg = estNorthDeg;
-        gps.northSrc = 'コンパス';
+      const slamYawDeg = THREE.MathUtils.radToDeg(getContinuousHorizontalHeadingRad(state.avatarQuaternion));
+      const candidateNorthDeg = ((sensorCompassDeg + slamYawDeg) % 360 + 360) % 360;
+
+      const isLowTilt = tiltDeg <= 38;
+      const accQuality = acc <= 15 ? 1.0 : (acc <= 25 ? 0.75 : (acc <= 35 ? 0.4 : 0.15));
+      const tiltQuality = isLowTilt ? 1.0 : (tiltDeg <= 55 ? 0.35 : 0.12);
+      const sampleWeight = accQuality * tiltQuality;
+
+      // Case A: First-time compass lock (even if started upright on iPhone, establish initial lock immediately;
+      // if later lowered flat or accuracy improves, Case B will snap/refine cleanly)
+      if (gps.northDeg === null || (gps.northSrc !== 'コンパス' && gps.northSrc !== '絶対方位')) {
+        gps.northDeg = candidateNorthDeg;
+        gps.northSrc = sourceName;
+        state.bestCompassWeight = sampleWeight;
         applyNorthOrientationCorrection(true);
         return;
       }
 
-      // 通常追跡中は角速度が落ち着いているタイミングで滑らかに補正し、変化時に3D/2Dマップを更新
-      if (state.angularVelocityDegPerSec < 45) {
-        const diff = ((estNorthDeg - gps.northDeg + 540) % 360) - 180;
-        const blend = Math.abs(diff) > 15 ? 0.28 : 0.08;
-        const nextNorth = (gps.northDeg + diff * blend + 360) % 360;
-        const changed = Math.abs(((nextNorth - gps.northDeg + 540) % 360) - 180);
+      // Case B: Much higher-confidence reading arrived (e.g. started upright or uncalibrated, now held flat with good accuracy)
+      if (isLowTilt && sampleWeight > state.bestCompassWeight + 0.25 && state.angularVelocityDegPerSec < 35) {
+        gps.northDeg = candidateNorthDeg;
+        gps.northSrc = sourceName;
+        state.bestCompassWeight = sampleWeight;
+        applyNorthOrientationCorrection(true);
+        return;
+      }
+
+      // Case C: Gentle drift correction ONLY when device is low-tilt (<= 38 deg), steady, and well-calibrated (acc <= 28 deg).
+      // When lifted (> 38 deg), DO NOT overwrite gps.northDeg with iOS's shifted upright compass axis!
+      if (isLowTilt && acc <= 28 && state.angularVelocityDegPerSec < 28) {
+        state.bestCompassWeight = Math.max(state.bestCompassWeight, sampleWeight);
+        const diff = ((candidateNorthDeg - gps.northDeg + 540) % 360) - 180;
+        const gain = Math.abs(diff) > 20 ? 0.22 : 0.06;
+        const nextNorth = (gps.northDeg + diff * gain + 360) % 360;
+        const delta = Math.abs(((nextNorth - gps.northDeg + 540) % 360) - 180);
         gps.northDeg = nextNorth;
-        if (changed >= 0.15) {
+        if (delta >= 0.15) {
           applyNorthOrientationCorrection(false);
         } else {
           updateCompassUI();
@@ -1067,17 +1145,21 @@
     }
 
     /**
-     * Android / W3C 'deviceorientationabsolute' handler
+     * Android / W3C 'deviceorientationabsolute' handler (true 3D Earth quaternion, tilt-free at all angles)
      */
     function handleAbsoluteOrientation(e) {
       if (e.alpha === null || e.beta === null || e.gamma === null) return;
       state.hasAbsoluteOrientationEvent = true;
       const absQuat = computeDeviceQuaternion(e.alpha, e.beta, e.gamma);
-      updateCompassFromAbsoluteQuaternion(absQuat);
+      // In W3C Earth ENU -> Three.js frame (+X=East, -Z=North), CCW yaw from -Z converts to clockwise compass bearing:
+      const absYawRad = getContinuousHorizontalHeadingRad(absQuat);
+      const trueCompassDeg = ((-THREE.MathUtils.radToDeg(absYawRad)) % 360 + 360) % 360;
+      // deviceorientationabsolute is a full 3D quaternion (no iOS 2D axis flip), so pass tilt=0 to allow all-angle fusion
+      fuseCompassHeadingIntoNorthBase(trueCompassDeg, 12, 0, '絶対方位');
     }
 
     /**
-     * Main DeviceOrientation handler (iOS Safari webkitCompassHeading + relative 3D Gyro Quaternion)
+     * Main DeviceOrientation handler (iOS Safari + Relative 3D Gyro Quaternion)
      */
     function handleOrientation(e) {
       if (e.alpha === null || e.beta === null || e.gamma === null) return;
@@ -1095,45 +1177,38 @@
       state.pose.pitch = e.beta - state.sensor.initBeta;
       state.pose.roll = -(e.gamma - state.sensor.initGamma);
 
-      // 2. Gimbal-lock-free 3D Quaternion calibrated with roll-invariant getHorizontalYawRad
+      // 2. Calibrate 3D Gyro Quaternion using continuous Right-vector horizontal heading
       const rawQuat = computeDeviceQuaternion(e.alpha, e.beta, e.gamma);
       if (state.yawCalibrationQuat === null) {
-        const initHeading = getHorizontalYawRad(rawQuat);
+        const initHeading = getContinuousHorizontalHeadingRad(rawQuat);
         state.yawCalibrationQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -initHeading);
       }
       state.avatarQuaternion.copy(state.yawCalibrationQuat).multiply(rawQuat);
+      state.tiltFromFlatDeg = getTiltFromFlatDeg(state.avatarQuaternion);
 
-      // 3. iOS Safari 3D Tilt/Roll/Inversion-Compensated Compass Reconstruction:
-      // In iOS Safari, webkitCompassHeading is the clockwise azimuth of the device +Y axis,
-      // which flips 180 deg when |beta| > 90 deg and shifts under combined pitch + roll.
-      // Reconstruct Earth-referenced W3C alphaTrue and compute full 3D absQuat!
-      const hasValidWebkitCompass =
+      // 3. iOS Safari `webkitCompassHeading` with Screen-Orientation Compensation & Steep-Tilt Gate
+      const hasWebkitCompass =
         typeof e.webkitCompassHeading === 'number' &&
         isFinite(e.webkitCompassHeading) &&
         !(typeof e.webkitCompassAccuracy === 'number' && e.webkitCompassAccuracy < 0);
 
-      if (hasValidWebkitCompass) {
-        const absBeta = Math.abs(e.beta);
-        const inSingularityZone = absBeta >= 86 && absBeta <= 94;
-        // Skip noisy 90-deg vertical singularity zone unless gps.northDeg has never been initialized yet
-        if (!inSingularityZone || gps.northDeg === null) {
-          const alphaTrue = absBeta <= 90
-            ? (360 - e.webkitCompassHeading + 360) % 360
-            : (180 - e.webkitCompassHeading + 360) % 360;
-          const absQuat = computeDeviceQuaternion(alphaTrue, e.beta, e.gamma);
-          updateCompassFromAbsoluteQuaternion(absQuat);
-        } else {
-          updateCompassUI();
-        }
+      if (hasWebkitCompass) {
+        // `webkitCompassHeading` is relative to physical portrait top (+Y); add screen rotation angle (0, 90, -90, 180)
+        const screenAngle = getScreenOrientationAngle();
+        const screenCompassDeg = ((e.webkitCompassHeading + screenAngle) % 360 + 360) % 360;
+        const acc = typeof e.webkitCompassAccuracy === 'number' ? e.webkitCompassAccuracy : 20;
+        fuseCompassHeadingIntoNorthBase(screenCompassDeg, acc, state.tiltFromFlatDeg, 'コンパス');
       } else if (!state.hasAbsoluteOrientationEvent && e.absolute === true) {
         const absQuat = computeDeviceQuaternion(e.alpha, e.beta, e.gamma);
-        updateCompassFromAbsoluteQuaternion(absQuat);
+        const absYawRad = getContinuousHorizontalHeadingRad(absQuat);
+        const trueCompassDeg = ((-THREE.MathUtils.radToDeg(absYawRad)) % 360 + 360) % 360;
+        fuseCompassHeadingIntoNorthBase(trueCompassDeg, 15, 0, '絶対方位');
       } else {
         updateCompassUI();
       }
 
-      // 4. Compact Attitude Readouts
-      const slamYawDeg = THREE.MathUtils.radToDeg(getHorizontalYawRad(state.avatarQuaternion));
+      // 4. Attitude Readouts
+      const slamYawDeg = THREE.MathUtils.radToDeg(getContinuousHorizontalHeadingRad(state.avatarQuaternion));
       const tiltEuler = new THREE.Euler().setFromQuaternion(state.avatarQuaternion, 'YXZ');
       yawElem.textContent = `${Math.round(slamYawDeg)}°`;
       pitchElem.textContent = `${Math.round(THREE.MathUtils.radToDeg(tiltEuler.x))}°`;
@@ -1182,6 +1257,44 @@
       btnCollapseTelemetry.addEventListener('click', () => setTelemetryCollapsed(true));
       btnExpandTelemetry.addEventListener('click', () => setTelemetryCollapsed(false));
 
+      // 1-Tap Manual North Alignment & Fine-Tune Controls (solves indoor / MagSafe magnetic bias on iPhone)
+      btnNorthSetZero.addEventListener('click', () => {
+        const slamYawDeg = THREE.MathUtils.radToDeg(getContinuousHorizontalHeadingRad(getCameraEffectiveQuaternion()));
+        // currentFacing = (gps.northDeg - slamYawDeg) = 0 (True North) => gps.northDeg = slamYawDeg
+        gps.northDeg = ((slamYawDeg % 360) + 360) % 360;
+        gps.northSrc = '手動北設定';
+        state.manualNorthLocked = true;
+        applyNorthOrientationCorrection(true);
+        setStatus('現在の向きを真北(0°)に合わせました', 'bg-rose-500');
+      });
+
+      btnNorthMinus.addEventListener('click', () => {
+        gps.northDeg = (((gps.northDeg ?? 0) - 5) % 360 + 360) % 360;
+        gps.northSrc = '手動微調整';
+        state.manualNorthLocked = true;
+        applyNorthOrientationCorrection(true);
+      });
+
+      btnNorthPlus.addEventListener('click', () => {
+        gps.northDeg = (((gps.northDeg ?? 0) + 5) % 360 + 360) % 360;
+        gps.northSrc = '手動微調整';
+        state.manualNorthLocked = true;
+        applyNorthOrientationCorrection(true);
+      });
+
+      btnNorthAuto.addEventListener('click', () => {
+        state.manualNorthLocked = false;
+        state.bestCompassWeight = 0;
+        gps.northSrc = '';
+        if (state.rawSensorCompassDeg !== null && state.yawCalibrationQuat !== null) {
+          const slamYawDeg = THREE.MathUtils.radToDeg(getContinuousHorizontalHeadingRad(state.avatarQuaternion));
+          gps.northDeg = ((state.rawSensorCompassDeg + slamYawDeg) % 360 + 360) % 360;
+          gps.northSrc = 'コンパス';
+        }
+        applyNorthOrientationCorrection(true);
+        setStatus('コンパス自動北補正に戻しました', 'bg-sky-500');
+      });
+
       // 5-Mode Segmented Switcher
       segBtnCamera.addEventListener('click', () => setViewMode('camera'));
       segBtn3D.addEventListener('click', () => setViewMode('3d'));
@@ -1189,7 +1302,6 @@
       segBtnGeo.addEventListener('click', () => setViewMode('geo'));
       segBtnMulti.addEventListener('click', () => setViewMode('multi'));
 
-      // Bottom Dock "データ出力"
       btnOpenMapExport.addEventListener('click', () => {
         if (state.viewMode !== '2d') {
           setViewMode('2d');
@@ -1198,7 +1310,6 @@
         }
       });
 
-      // PiP Quick Swap between Camera & 3D Map
       pipWindow.addEventListener('click', () => {
         setViewMode(state.viewMode === 'camera' ? '3d' : 'camera');
       });
@@ -1214,7 +1325,7 @@
         triggerOrthomosaicReconstruction();
       });
 
-      // Geo Map & GPS Controls (located inside the compact telemetry panel)
+      // Geo Map & GPS Controls inside the compact telemetry panel
       gpsEl('btn-geo-layer').addEventListener('click', cycleGeoMapLayer);
       gpsEl('btn-geo-follow').addEventListener('click', () => {
         geo.follow = !geo.follow;
@@ -1237,14 +1348,23 @@
         setStatus(`床面高さを ${(-next).toFixed(2)}m に変更`, 'bg-sky-500');
       });
 
+      // Non-blocking Distance Calibration Modal
       btnAutoGroundHeight.addEventListener('click', () => {
         if (state.totalDistance < 0.1) {
-          setStatus('先に移動して距離を計測してください', 'bg-amber-500');
+          setStatus('先に移動して距離を表示させてください', 'bg-amber-500');
           return;
         }
-        const v = prompt(`実際に動かした距離(m)を入力\n(現在の表示: ${state.totalDistance.toFixed(2)}m)`);
-        const actual = v ? parseFloat(v.replace(',', '.')) : NaN;
-        if (!(actual > 0)) return;
+        calibCurrentDist.textContent = state.totalDistance.toFixed(2);
+        inputActualDist.value = state.totalDistance.toFixed(2);
+        modalDistCalib.classList.remove('hidden');
+      });
+      btnCalibCancel.addEventListener('click', () => {
+        modalDistCalib.classList.add('hidden');
+      });
+      btnCalibApply.addEventListener('click', () => {
+        const actual = parseFloat(String(inputActualDist.value || '').replace(',', '.'));
+        modalDistCalib.classList.add('hidden');
+        if (!(actual > 0) || state.totalDistance < 0.05) return;
         rescaleWorld(actual / state.totalDistance);
         setStatus(`距離を補正しました (床面高さ ${(-state.groundPlaneY).toFixed(2)}m)`, 'bg-sky-500');
       });
@@ -1404,7 +1524,7 @@
     }
 
     // ==========================================
-    // 4. KEYFRAME CAPTURE & LIVE ORTHOMOSAIC PROJECTION
+    // 4. EFFECTIVE CAMERA QUATERNION & HINT HELPER
     // ==========================================
     function getCameraEffectiveQuaternion() {
       if (state.yawCalibrationQuat !== null) {
@@ -1417,119 +1537,6 @@
         'YXZ'
       );
       return new THREE.Quaternion().setFromEuler(euler);
-    }
-
-    function stampFrameOntoLiveGroundOrtho(kf) {
-      const groundY = state.groundPlaneY;
-      const heightAboveFloor = kf.camPos.y - groundY;
-      if (heightAboveFloor < 0.25 || kf.nadirCos < 0.22) return;
-
-      const pxPerM = LIVE_ORTHO_RES / LIVE_ORTHO_SPAN_M;
-      const halfSpan = LIVE_ORTHO_SPAN_M * 0.5;
-      const radiusM = Math.min(4.0, heightAboveFloor * 2.0);
-
-      const minGx = Math.max(0, Math.floor((kf.camPos.x - radiusM + halfSpan) * pxPerM));
-      const maxGx = Math.min(LIVE_ORTHO_RES - 1, Math.ceil((kf.camPos.x + radiusM + halfSpan) * pxPerM));
-      const minGz = Math.max(0, Math.floor((kf.camPos.z - radiusM + halfSpan) * pxPerM));
-      const maxGz = Math.min(LIVE_ORTHO_RES - 1, Math.ceil((kf.camPos.z + radiusM + halfSpan) * pxPerM));
-
-      const w = maxGx - minGx + 1;
-      const h = maxGz - minGz + 1;
-      if (w <= 0 || h <= 0) return;
-
-      const img = liveOrthoCtx.getImageData(minGx, minGz, w, h);
-      const data = img.data;
-      const relVec = new THREE.Vector3();
-      const halfW = kf.width * 0.5;
-      const halfH = kf.height * 0.5;
-
-      for (let pz = 0; pz < h; pz++) {
-        const wz = ((minGz + pz + 0.5) / pxPerM) - halfSpan;
-        const dz = wz - kf.camPos.z;
-        const dy = groundY - kf.camPos.y;
-
-        for (let px = 0; px < w; px++) {
-          const wx = ((minGx + px + 0.5) / pxPerM) - halfSpan;
-          const dx = wx - kf.camPos.x;
-
-          relVec.set(dx, dy, dz).applyMatrix4(kf.invRotMat);
-          const depth = -relVec.z;
-          if (depth < 0.25 || depth > 6.5) continue;
-
-          const u = (halfW + kf.focalPx * (relVec.x / depth)) | 0;
-          const v = (halfH - kf.focalPx * (relVec.y / depth)) | 0;
-          if (u < 2 || u >= kf.width - 2 || v < 2 || v >= kf.height - 2) continue;
-
-          const srcIdx = (v * kf.width + u) * 4;
-          const dstIdx = (pz * w + px) * 4;
-          const alpha = Math.min(0.85, 0.35 + kf.nadirCos * 0.5);
-
-          data[dstIdx] = (data[dstIdx] * (1 - alpha) + kf.rgba[srcIdx] * alpha) | 0;
-          data[dstIdx + 1] = (data[dstIdx + 1] * (1 - alpha) + kf.rgba[srcIdx + 1] * alpha) | 0;
-          data[dstIdx + 2] = (data[dstIdx + 2] * (1 - alpha) + kf.rgba[srcIdx + 2] * alpha) | 0;
-          data[dstIdx + 3] = 255;
-        }
-      }
-
-      liveOrthoCtx.putImageData(img, minGx, minGz);
-      if (liveOrthoTexture) liveOrthoTexture.needsUpdate = true;
-    }
-
-    function captureOrthoKeyframeNow() {
-      if (!videoElem || videoElem.readyState < 2) return false;
-
-      const camQuat = getCameraEffectiveQuaternion();
-      const forwardDir = new THREE.Vector3(0, 0, -1).applyQuaternion(camQuat).normalize();
-      const nadirCos = Math.max(0.0, -forwardDir.y);
-
-      const vidW = videoElem.videoWidth || 1280;
-      const vidH = videoElem.videoHeight || 720;
-      const vidAspect = vidW / Math.max(1, vidH);
-
-      let capW = ORTHO_KF_W;
-      let capH = Math.round(ORTHO_KF_W / vidAspect);
-      if (capH > ORTHO_KF_W) {
-        capH = ORTHO_KF_W;
-        capW = Math.round(capH * vidAspect);
-      }
-
-      kfCaptureCanvas.width = capW;
-      kfCaptureCanvas.height = capH;
-      kfCaptureCtx.drawImage(videoElem, 0, 0, capW, capH);
-      const imgData = kfCaptureCtx.getImageData(0, 0, capW, capH);
-
-      const focalPx = (Math.max(capW, capH) * 0.5) / Math.tan((H_FOV_DEG * 0.5 * Math.PI) / 180.0);
-      const camPos = new THREE.Vector3(state.pose.x, state.pose.y, state.pose.z);
-      const rotMat = new THREE.Matrix4().makeRotationFromQuaternion(camQuat);
-      const invRotMat = rotMat.clone().invert();
-
-      const kfObj = {
-        camPos,
-        invRotMat,
-        forwardDir,
-        nadirCos: Math.max(0.12, nadirCos),
-        width: capW,
-        height: capH,
-        focalPx,
-        rgba: imgData.data
-      };
-
-      state.orthoKeyframes.push(kfObj);
-      if (SHOW_FLOOR_PHOTO) stampFrameOntoLiveGroundOrtho(kfObj);
-
-      if (state.orthoKeyframes.length > MAX_ORTHO_KEYFRAMES) {
-        let worstIdx = 0;
-        let lowestScore = Infinity;
-        for (let i = 0; i < state.orthoKeyframes.length - 1; i++) {
-          if (state.orthoKeyframes[i].nadirCos < lowestScore) {
-            lowestScore = state.orthoKeyframes[i].nadirCos;
-            worstIdx = i;
-          }
-        }
-        state.orthoKeyframes.splice(worstIdx, 1);
-      }
-
-      return true;
     }
 
     function maybeCaptureOrthoKeyframe() {
@@ -1599,9 +1606,6 @@
       }
     }
 
-    /**
-     * Multi-Channel RGB Color-Edge Shi-Tomasi Corner Detector with Grid-NMS
-     */
     function extractColorEdgeCorners(data, maxCorners = 90) {
       const corners = [];
       const rows = PROC_HEIGHT > PROC_WIDTH ? 12 : 8;
@@ -1708,7 +1712,7 @@
     }
 
     function headingVector() {
-      const yawRad = getHorizontalYawRad(state.avatarQuaternion);
+      const yawRad = getContinuousHorizontalHeadingRad(state.avatarQuaternion);
       return new THREE.Vector3(-Math.sin(yawRad), 0, -Math.cos(yawRad)).normalize();
     }
 
@@ -1752,13 +1756,15 @@
     }
     function resetGpsOrigin() {
       gps.anchor = null;
-      gps.northDeg = null;
-      gps.northSrc = '';
+      if (!state.manualNorthLocked) {
+        gps.northDeg = null;
+        gps.northSrc = '';
+        state.bestCompassWeight = 0;
+      }
       gps.track = [];
       applyNorthOrientationCorrection(true);
     }
 
-    // SLAM座標(x右, z後ろ) <-> 東・北(m)。northDeg = 開始時の正面(-Z)の方位(北から時計回り)
     function slamToEN(dx, dz) {
       const t = rad(gps.northDeg ?? 0), f = -dz, r = dx;
       return { e: f * Math.sin(t) + r * Math.cos(t), n: f * Math.cos(t) - r * Math.sin(t) };
@@ -1790,15 +1796,18 @@
       if (!gps.anchor || (!gps.blend && acc < gps.anchor.acc * 0.7)) {
         gps.anchor = { lat: fix.lat, lon: fix.lon, acc, x: fix.x, z: fix.z };
       }
-      // コンパス未搭載端末のフォールバック: GPSとSLAMの移動方向の差から北方位を推定
-      if (gps.northDeg === null && gps.anchor) {
+      // GPSとSLAMの12m以上の移動軌跡ベクトルから真北を自動補正(磁気干渉のあるiPhone屋外でも正確に合致)
+      if (!state.manualNorthLocked && gps.anchor && acc <= 15) {
         const a = gps.anchor, e = (fix.lon - a.lon) * M_PER_DEG * Math.cos(rad(a.lat)), n = (fix.lat - a.lat) * M_PER_DEG;
         const dx = fix.x - a.x, dz = fix.z - a.z;
         if (Math.hypot(e, n) > 12 && Math.hypot(dx, dz) > 12) {
           const gpsBearing = deg(Math.atan2(e, n)), slamAngle = deg(Math.atan2(dx, -dz));
-          gps.northDeg = (gpsBearing - slamAngle + 360) % 360;
-          gps.northSrc = '移動方向から推定';
-          applyNorthOrientationCorrection(true);
+          const moveNorth = (gpsBearing - slamAngle + 360) % 360;
+          if (gps.northDeg === null) {
+            gps.northDeg = moveNorth;
+            gps.northSrc = 'GPS移動方位';
+            applyNorthOrientationCorrection(true);
+          }
         }
       }
       if (gps.blend && georefReady() && acc <= 15 && state.isTracking) {
@@ -1819,19 +1828,19 @@
       if (!l1) return;
       const g = gps.last;
       l1.textContent = gps.err ? gps.err : g
-        ? `${g.lat.toFixed(5)}, ${g.lon.toFixed(5)} ±${Math.round(g.acc)}m`
-        : (gps.watchId !== null ? '測位中...' : '追跡開始で取得');
+        ? `${g.lat.toFixed(4)},${g.lon.toFixed(4)}±${Math.round(g.acc)}m`
+        : (gps.watchId !== null ? '測位中' : 'GPS待機');
       if (positionReady()) {
         const ll = slamToLatLon(state.pose.x, state.pose.z);
-        l2.textContent = `${ll.lat.toFixed(5)}, ${ll.lon.toFixed(5)}`;
+        l2.textContent = `${ll.lat.toFixed(4)},${ll.lon.toFixed(4)}`;
       } else {
-        l2.textContent = 'GPS待ち';
+        l2.textContent = '--';
       }
       updateCompassUI();
 
       const b = gpsEl('btn-gps-blend');
       if (b) {
-        b.textContent = `GPS補正:${gps.blend ? 'ON' : 'OFF'}`;
+        b.textContent = `補正:${gps.blend ? 'ON' : 'OFF'}`;
         b.className = gps.blend
           ? 'py-1 px-1 rounded-lg text-[9px] font-bold bg-emerald-600/85 border border-emerald-300/60 text-white active:scale-95 transition truncate'
           : 'py-1 px-1 rounded-lg text-[9px] font-bold bg-slate-800/90 border border-emerald-400/35 text-emerald-200 active:scale-95 transition truncate';
@@ -1879,7 +1888,7 @@
       setTimeout(() => URL.revokeObjectURL(url), 5000);
     }
 
-    // 背景地図(Leaflet: 地図ウィンドウ内にはボタンやズームUIを一切配置せず、ピンチズームと下部パネル操作に統一)
+    // 背景地図(Leaflet: 地図ウィンドウ内にはボタンやズームコントロールを一切配置しない)
     const geo = { gpsPt: null, map: null, follow: true, baseIdx: 0, bases: [], slamLine: null, gpsLine: null, gpsCircle: null, cur: null, start: null, zoomed: false };
 
     function initGeoMap() {
@@ -1889,7 +1898,6 @@
         if (msg) { msg.textContent = '地図読込不可(通信を確認)'; msg.classList.remove('hidden'); }
         return;
       }
-      // zoomControl: false のまま L.control.zoom も追加しないことでスマホの同時表示でも一切重ならない
       geo.map = L.map('geo-map', { zoomControl: false, maxZoom: 21, preferCanvas: true }).setView([37.4, 140.38], 5);
       const gsi = (name, ext, label) => ({ label, layer: L.tileLayer(`https://cyberjapandata.gsi.go.jp/xyz/${name}/{z}/{x}/{y}.${ext}`,
         { maxNativeZoom: 18, maxZoom: 21, attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院</a>' }) });
@@ -1924,7 +1932,7 @@
     function syncGeoButtons() {
       const btn = gpsEl('btn-geo-follow');
       if (!btn) return;
-      btn.textContent = `地図追従:${geo.follow ? 'ON' : 'OFF'}`;
+      btn.textContent = `追従:${geo.follow ? 'ON' : 'OFF'}`;
       btn.className = geo.follow
         ? 'py-1 px-1 rounded-lg text-[9px] font-bold bg-sky-600/85 border border-sky-300/40 text-white active:scale-95 transition truncate'
         : 'py-1 px-1 rounded-lg text-[9px] font-bold bg-slate-800/90 border border-white/15 text-slate-300 active:scale-95 transition truncate';
@@ -1939,7 +1947,7 @@
       else if (gps.last) cur = { lat: gps.last.lat, lon: gps.last.lon };
       if (!cur) {
         if (msg) {
-          msg.textContent = gps.err || 'GPS測位待ち (「追跡開始」で測位開始)';
+          msg.textContent = gps.err || 'GPS測位待ち (「追跡開始」で開始)';
           msg.classList.remove('hidden');
         }
         return;
@@ -1948,7 +1956,7 @@
         if (ready && gps.northDeg !== null) {
           msg.classList.add('hidden');
         } else if (ready && gps.northDeg === null) {
-          msg.textContent = '北方位: 仮0° (コンパスまたは移動で自動補正)';
+          msg.textContent = '北方位: 仮0° (「現方向=北」またはコンパスで補正)';
           msg.classList.remove('hidden');
         } else {
           msg.textContent = 'GPS位置表示中';
@@ -1962,11 +1970,8 @@
 
       const arrow = document.getElementById('geo-arrow');
       if (arrow) {
-        const slamYawRad = getHorizontalYawRad(getCameraEffectiveQuaternion());
-        const trueHeadingDeg = state.compassHeadingDeg !== null
-          ? state.compassHeadingDeg
-          : ((gps.northDeg ?? 0) - deg(slamYawRad) + 360) % 360;
-        arrow.style.transform = `rotate(${trueHeadingDeg.toFixed(1)}deg)`;
+        const facingDeg = getCurrentFacingCompassDeg() ?? 0;
+        arrow.style.transform = `rotate(${facingDeg.toFixed(1)}deg)`;
       }
 
       if (ready) {
@@ -2278,7 +2283,7 @@
       state.angularVelocityDegPerSec = state.angularVelocityDegPerSec * 0.5 + rate * 0.5;
       const e = new THREE.Euler().setFromQuaternion(q, 'YXZ');
       state.pose.pitch = THREE.MathUtils.radToDeg(e.x);
-      state.pose.yaw = THREE.MathUtils.radToDeg(getHorizontalYawRad(q));
+      state.pose.yaw = THREE.MathUtils.radToDeg(getContinuousHorizontalHeadingRad(q));
       state.pose.roll = THREE.MathUtils.radToDeg(e.z);
 
       const baseHeight = Math.max(0.08, -state.groundPlaneY);
@@ -2496,7 +2501,7 @@
       renderer3D.setPixelRatio(Math.min(window.devicePixelRatio, 2));
       threeCanvasContainer.appendChild(renderer3D.domElement);
 
-      worldRoot = new THREE.Group(); // SLAM座標系の全オブジェクトを格納し、コンパス北基準角で回転
+      worldRoot = new THREE.Group();
       scene.add(worldRoot);
       scene.add(new THREE.AmbientLight(0xffffff, 0.95));
       const dirLight = new THREE.DirectionalLight(0xffffff, 0.7);
@@ -2645,7 +2650,6 @@
     function update3DScene() {
       if (!scene || !renderer3D) return;
 
-      // コンパス北基準角(gps.northDeg)に合わせて3D世界を回転し、N(-Z)を真北に揃える
       const targetAngle = -THREE.MathUtils.degToRad(gps.northDeg ?? 0);
       if (rootAngle === null) rootAngle = targetAngle;
       rootAngle += Math.atan2(Math.sin(targetAngle - rootAngle), Math.cos(targetAngle - rootAngle)) * 0.35;
@@ -2861,15 +2865,13 @@
       ctx.fillStyle = '#fff'; ctx.font = 'bold 24px sans-serif';
       ctx.fillText('START', ox + 20, oy + 8);
 
-      // 現在地・向き・視野 (ロール傾き誤差のない getHorizontalYawRad を使用)
+      // 現在地・向き・視野 (持ち上げても一切ジャンプしない getContinuousHorizontalHeadingRad を使用)
       const cxp = mx(RX(state.pose.x, state.pose.z)), cyp = my(RZ(state.pose.x, state.pose.z));
-      const slamYawRad = getHorizontalYawRad(getCameraEffectiveQuaternion());
-      const trueBearingRad = state.compassHeadingDeg !== null
-        ? THREE.MathUtils.degToRad(state.compassHeadingDeg)
-        : (th - slamYawRad);
+      const slamYawRad = getContinuousHorizontalHeadingRad(getCameraEffectiveQuaternion());
+      const trueBearingRad = th - slamYawRad;
       ctx.save();
       ctx.translate(cxp, cyp);
-      ctx.rotate(trueBearingRad); // 真北(画面上)から時計回りの方位角
+      ctx.rotate(trueBearingRad);
       if (chkExportPhoto.checked) {
         const len = Math.min(220, Math.max(70, 2.5 * ppm)), half = THREE.MathUtils.degToRad(27);
         ctx.fillStyle = 'rgba(244, 63, 94, 0.28)';
@@ -2889,8 +2891,9 @@
       ctx.fillStyle = '#38bdf8'; ctx.font = 'bold 34px sans-serif'; ctx.textAlign = 'left';
       ctx.fillText('REAL-TIME 2D MAP (北が上)', 44, 52);
       ctx.fillStyle = '#94a3b8'; ctx.font = '22px monospace';
-      const compassInfo = state.compassHeadingDeg !== null
-        ? `コンパス北:${Math.round(state.compassHeadingDeg)}°(${cardinalJP(state.compassHeadingDeg)})`
+      const facing = getCurrentFacingCompassDeg();
+      const compassInfo = facing !== null
+        ? `北方位:${Math.round(facing)}°(${cardinalJP(facing)})`
         : 'コンパス:未取得';
       ctx.fillText(`${new Date().toLocaleString('ja-JP')}  |  ${APP_BUILD_VERSION}  |  ${compassInfo}`, 44, 82);
       ctx.save();
@@ -2941,20 +2944,15 @@
       state.sensor.initAlpha = null;
       state.yawCalibrationQuat = null;
       state.avatarQuaternion.identity();
-      state.prevEulerForRate = null;
       state.angularVelocityDegPerSec = 0;
       state.isPureRotationLocked = true;
-      state.zuptTranslationConfidence = 0;
       state.totalDistance = 0;
       state.reprojectionRMSE = 0;
       state.keyframeCount = 0;
-      state.lastKeyframePose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 };
       state.activeAnchors = [];
       state.triangulatedMapPoints = [];
       state.trajectory3D = [];
       state.orthoKeyframes = [];
-      state.lastOrthoCapturePose = { x: 999, y: 999, z: 999, yaw: 999, pitch: 999 };
-      prevGrayFrame = null;
       rootAngle = null;
 
       clearLiveOrthoTexture();

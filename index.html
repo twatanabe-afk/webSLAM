@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>GPS-less Visual-Inertial + LiDAR Hybrid SLAM (v2026.12.25-1451)</title>
+  <title>GPS-less Visual-Inertial + LiDAR Hybrid SLAM (v2026.12.25-1531)</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Three.js for 3D Spatial Rendering -->
@@ -91,7 +91,7 @@
         <div id="status-indicator" class="w-2.5 h-2.5 rounded-full bg-amber-500 status-pulse shrink-0"></div>
         <span class="text-[11px] font-bold tracking-wider uppercase text-sky-400 truncate">Hybrid SLAM</span>
         <span id="app-build-ver" class="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-cyan-950 text-cyan-300 border border-cyan-400/50 shrink-0">
-          v2026.12.25-1451
+          v2026.12.25-1531
         </span>
       </div>
       <div class="flex items-center space-x-1.5 shrink-0">
@@ -186,7 +186,12 @@
         <div id="geo-map" class="absolute inset-0"></div>
         <div class="absolute top-2 left-2 z-[1000] flex flex-col gap-1.5">
           <button id="btn-geo-layer" class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-slate-900/90 border border-white/20 text-slate-100 shadow">標準地図</button>
+          <button id="btn-snap-gps-geo" class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-600/90 border border-white/20 text-white shadow"><i class="fa-solid fa-crosshairs mr-1"></i>SLAMをGPS位置へ</button>
           <button id="btn-geo-follow" class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-sky-600/90 border border-white/20 text-white shadow"><i class="fa-solid fa-location-crosshairs mr-1"></i>現在地追従</button>
+        </div>
+        <div class="absolute right-2 bottom-12 z-[1000] px-2 py-1 rounded-lg text-[10px] font-bold bg-slate-900/90 border border-white/20 text-slate-100 leading-snug">
+          <div><span style="color:#10b981">●</span> GPS</div>
+          <div><span style="color:#f43f5e">▲</span> SLAM(開始位置から)</div>
         </div>
         <div id="geo-msg" class="absolute left-2 right-2 bottom-2 z-[1000] px-3 py-1.5 rounded-xl text-[10px] font-bold bg-slate-900/90 border border-amber-400/40 text-amber-200 hidden"></div>
       </div>
@@ -337,6 +342,7 @@
           <div class="text-emerald-300 truncate"><i class="fa-solid fa-satellite mr-1"></i><span id="gps-line1">GPS: 追跡開始で取得します</span></div>
           <div class="text-sky-300 truncate"><i class="fa-solid fa-location-dot mr-1"></i><span id="gps-line2">SLAM推定: ---</span></div>
         </div>
+        <button id="btn-snap-gps" class="shrink-0 px-2 py-1 rounded-lg bg-sky-500/20 border border-sky-400/40 text-[9px] font-bold text-sky-200 active:scale-95">SLAM→GPS</button>
         <button id="btn-gps-blend" class="shrink-0 px-2 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-[9px] font-bold text-emerald-200 active:scale-95">GPS補正: OFF</button>
       </div>
 
@@ -374,9 +380,9 @@
      * - Metric LiDAR depth anchor initialization (0.3m - 5.5m effective range, 1.45x PnP weight, auto floor Y)
      * - Pure-Rotation / Zero-Velocity Update (ZUPT) constraint eliminating backward (+Z) drift
      * - Three-Mode Navigation ('camera', '3d', '2d') & 2400x2400 Top-Down Nadir Orthomosaic Export
-     * Version: v2026.12.25-1451
+     * Version: v2026.12.25-1531
      */
-    const APP_BUILD_VERSION = "v2026.12.25-1451";
+    const APP_BUILD_VERSION = "v2026.12.25-1531";
 
     // Pinhole Camera Intrinsics (iPhone Rear Wide ~68 deg horizontal FOV)
     let PROC_WIDTH = 320;
@@ -833,6 +839,8 @@
         syncMap2dButtons();
       });
 
+      gpsEl('btn-snap-gps').addEventListener('click', snapSlamToGps);
+      gpsEl('btn-snap-gps-geo').addEventListener('click', snapSlamToGps);
       gpsEl('btn-gps-blend').addEventListener('click', () => { gps.blend = !gps.blend; updateGpsUI(); });
       gpsEl('btn-download-geojson').addEventListener('click', downloadGeoJSON);
       gpsEl('chk-export-gps').addEventListener('change', triggerOrthomosaicReconstruction);
@@ -1456,13 +1464,14 @@
 
     // SLAM座標(x右, z後ろ) <-> 東・北(m)。northDeg = 開始時の正面(-Z)の方位(北から時計回り)
     function slamToEN(dx, dz) {
-      const t = rad(gps.northDeg), f = -dz, r = dx;
+      const t = rad(gps.northDeg ?? 0), f = -dz, r = dx;
       return { e: f * Math.sin(t) + r * Math.cos(t), n: f * Math.cos(t) - r * Math.sin(t) };
     }
     function enToSlam(e, n) {
-      const t = rad(gps.northDeg), f = e * Math.sin(t) + n * Math.cos(t), r = e * Math.cos(t) - n * Math.sin(t);
+      const t = rad(gps.northDeg ?? 0), f = e * Math.sin(t) + n * Math.cos(t), r = e * Math.cos(t) - n * Math.sin(t);
       return { x: r, z: -f };
     }
+    function positionReady() { return !!gps.anchor; } // 北が仮(0°)でも、初期GPS位置からのSLAM位置は出せる
     function georefReady() { return !!(gps.anchor && gps.northDeg !== null); }
     function slamToLatLon(x, z) {
       const a = gps.anchor, d = slamToEN(x - a.x, z - a.z);
@@ -1516,11 +1525,11 @@
       l1.textContent = gps.err ? `GPS: ${gps.err}` : g
         ? `GPS ${g.lat.toFixed(6)}, ${g.lon.toFixed(6)} ±${Math.round(g.acc)}m`
         : (gps.watchId !== null ? 'GPS: 測位中...' : 'GPS: 追跡開始で取得します');
-      if (georefReady()) {
+      if (positionReady()) {
         const ll = slamToLatLon(state.pose.x, state.pose.z);
-        l2.textContent = `SLAM ${ll.lat.toFixed(6)}, ${ll.lon.toFixed(6)} | 北${Math.round(gps.northDeg)}°`;
+        l2.textContent = `SLAM ${ll.lat.toFixed(6)}, ${ll.lon.toFixed(6)} | ${gps.northDeg === null ? '北:仮(0°)' : '北' + Math.round(gps.northDeg) + '°'}`;
       } else {
-        l2.textContent = gps.anchor ? 'SLAM推定: 北の方位を取得中(少し移動)' : 'SLAM推定: GPS待ち';
+        l2.textContent = 'SLAM推定: GPS待ち';
       }
       const b = gpsEl('btn-gps-blend');
       b.textContent = `GPS補正: ${gps.blend ? 'ON' : 'OFF'}`;
@@ -1528,6 +1537,21 @@
       b.classList.toggle('ring-emerald-300', gps.blend);
     }
     setInterval(updateGpsUI, 500);
+
+    // SLAMの現在位置を、最新のGPS位置へ移動する(姿勢・床の点・軌跡の続きも一緒にずらす)
+    function snapSlamToGps() {
+      if (!gps.last || !positionReady()) { setStatus('GPSの測位後に使えます', 'bg-amber-500'); return; }
+      if (Date.now() - gps.last.t > 15000) { setStatus('GPSの測位が古いため、少し待ってください', 'bg-amber-500'); return; }
+      const g = latLonToSlam(gps.last.lat, gps.last.lon);
+      const dx = g.x - state.pose.x, dz = g.z - state.pose.z;
+      state.pose.x += dx; state.pose.z += dz;
+      state.activeAnchors.forEach(a => { if (a.worldPos) { a.worldPos.x += dx; a.worldPos.z += dz; } });
+      if (vo.lastTraj) { vo.lastTraj.x += dx; vo.lastTraj.z += dz; }
+      state.trajectory3D.push({ x: state.pose.x, y: state.pose.y, z: state.pose.z, timestamp: performance.now() });
+      updateGpsUI();
+      updateGeoMap(true);
+      setStatus(`SLAMをGPS位置へ移動 (${Math.hypot(dx, dz).toFixed(1)}m / 精度±${Math.round(gps.last.acc)}m)`, 'bg-emerald-500');
+    }
 
     function downloadGeoJSON() {
       if (!georefReady()) { alert('GPSの位置と北の方位がまだ取得できていません。屋外で測位後にお試しください。'); return; }
@@ -1555,7 +1579,7 @@
     // ==========================================
     // 背景地図(Leaflet + 国土地理院タイル / OpenStreetMap)
     // ==========================================
-    const geo = { map: null, follow: true, baseIdx: 0, bases: [], slamLine: null, gpsLine: null, gpsCircle: null, cur: null, start: null, zoomed: false };
+    const geo = { gpsPt: null, map: null, follow: true, baseIdx: 0, bases: [], slamLine: null, gpsLine: null, gpsCircle: null, cur: null, start: null, zoomed: false };
 
     function initGeoMap() {
       if (geo.map) return;
@@ -1575,7 +1599,8 @@
       geo.slamLine = L.polyline([], { color: '#38bdf8', weight: 5, opacity: 0.95 }).addTo(geo.map);
       geo.gpsLine = L.polyline([], { color: '#10b981', weight: 3, dashArray: '6 6', opacity: 0.95 }).addTo(geo.map);
       geo.gpsCircle = L.circle([0, 0], { radius: 10, color: '#10b981', weight: 2, fillOpacity: 0.15 });
-      geo.start = L.circleMarker([0, 0], { radius: 7, color: '#fff', weight: 2, fillColor: '#0284c7', fillOpacity: 1 });
+      geo.start = L.circleMarker([0, 0], { radius: 7, color: '#fff', weight: 2, fillColor: '#0284c7', fillOpacity: 1 }).bindTooltip('開始(SLAM原点)', { direction: 'top' });
+      geo.gpsPt = L.circleMarker([0, 0], { radius: 8, color: '#fff', weight: 3, fillColor: '#10b981', fillOpacity: 1 }).bindTooltip('GPS', { direction: 'top' });
       geo.cur = L.marker([0, 0], { icon: L.divIcon({ className: '', iconSize: [30, 30], iconAnchor: [15, 15],
         html: '<svg id="geo-arrow" width="30" height="30" viewBox="0 0 30 30"><path d="M15 2 L26 26 L15 20 L4 26 Z" fill="#f43f5e" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>' }) });
       geo.map.on('dragstart', () => { geo.follow = false; syncGeoButtons(); });
@@ -1596,7 +1621,7 @@
     function updateGeoMap(force) {
       if (!geo.map || (state.viewMode !== 'geo' && state.viewMode !== 'multi' && !force)) return;
       const msg = gpsEl('geo-msg');
-      const ready = georefReady();
+      const ready = positionReady();
       let cur = null;
       if (ready) cur = slamToLatLon(state.pose.x, state.pose.z);
       else if (gps.last) cur = { lat: gps.last.lat, lon: gps.last.lon };
@@ -1605,8 +1630,9 @@
         msg.classList.remove('hidden');
         return;
       }
-      if (ready) msg.classList.add('hidden');
-      else { msg.textContent = 'GPSの位置を表示中。SLAMの位置は北の方位が決まると表示されます'; msg.classList.remove('hidden'); }
+      if (ready && gps.northDeg !== null) msg.classList.add('hidden');
+      else { msg.textContent = 'GPSの位置を表示中。SLAMはGPSの測位後に表示されます'; msg.classList.remove('hidden'); }
+      if (ready && gps.northDeg === null) { msg.textContent = '北の方位が未確定のため、SLAMの向きは仮(開始時の正面=北)です。少し移動すると推定します'; msg.classList.remove('hidden'); }
 
       const ll = [cur.lat, cur.lon];
       if (!geo.map.hasLayer(geo.cur)) { geo.cur.addTo(geo.map); }
@@ -1614,7 +1640,7 @@
       const arrow = document.getElementById('geo-arrow');
       if (arrow && ready) {
         const h = new THREE.Euler().setFromQuaternion(getCameraEffectiveQuaternion(), 'YXZ').y;
-        arrow.style.transform = `rotate(${(gps.northDeg - deg(h) + 360) % 360}deg)`;
+        arrow.style.transform = `rotate(${((gps.northDeg ?? 0) - deg(h) + 360) % 360}deg)`;
       }
       if (ready) {
         const step = Math.max(1, Math.floor(state.trajectory3D.length / 1500));
@@ -1626,6 +1652,10 @@
         if (!geo.map.hasLayer(geo.start)) geo.start.addTo(geo.map);
         geo.start.setLatLng([s0.lat, s0.lon]);
       }
+      if (gps.last) {
+        if (!geo.map.hasLayer(geo.gpsPt)) geo.gpsPt.addTo(geo.map);
+        geo.gpsPt.setLatLng([gps.last.lat, gps.last.lon]);
+      }
       if (gps.track.length) {
         geo.gpsLine.setLatLngs(gps.track.map(f => [f.lat, f.lon]));
         const lf = gps.track[gps.track.length - 1];
@@ -1634,7 +1664,7 @@
         geo.gpsCircle.setRadius(Math.max(lf.acc, 2));
       }
       if (geo.follow || force && !geo.zoomed) {
-        geo.map.setView(ll, geo.zoomed ? geo.map.getZoom() : 18, { animate: false });
+        geo.map.setView(ll, geo.zoomed ? geo.map.getZoom() : 19, { animate: false });
         geo.zoomed = true;
       }
     }

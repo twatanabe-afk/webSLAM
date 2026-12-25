@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>GPS-less Visual-Inertial + LiDAR Hybrid SLAM (v2026.12.25-1615)</title>
+  <title>GPS-less Visual-Inertial + LiDAR Hybrid SLAM (v2026.12.25-1635)</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Three.js for 3D Spatial Rendering -->
@@ -18,11 +18,29 @@
     #btn-toggle-lidar, #lidar-status-pill { display: none !important; }
     .leaflet-container img, .leaflet-container .leaflet-tile { max-width: none !important; max-height: none !important; }
     .leaflet-container { background: #0f172a; font-family: inherit; }
+    .leaflet-control-attribution {
+      font-size: 8px !important;
+      padding: 0 4px !important;
+      background: rgba(2, 6, 23, 0.65) !important;
+      color: #94a3b8 !important;
+    }
+    .leaflet-control-attribution a { color: #38bdf8 !important; }
     .multi-label { display: none; }
-    body.multi .multi-label { display: block; position: absolute; left: 6px; top: 4px; z-index: 60; padding: 1px 8px; border-radius: 999px;
-      font: 700 10px sans-serif; color: #fff; background: rgba(2, 6, 23, 0.8); pointer-events: none; }
+    body.multi .multi-label {
+      display: block;
+      position: absolute;
+      left: 6px;
+      top: 4px;
+      z-index: 60;
+      padding: 1px 8px;
+      border-radius: 999px;
+      font: 700 10px sans-serif;
+      color: #fff;
+      background: rgba(2, 6, 23, 0.82);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      pointer-events: none;
+    }
     body.multi #pip-window { display: none !important; }
-    body.multi #geo-controls { top: 26px; }
     body.multi #camera-viewport .top-32, body.multi #three-viewport .top-32 { display: none; }
     body.multi #ortho-2d-viewport .glass-panel { padding: 2px; border-radius: 12px; }
     body.multi #ortho-2d-viewport .glass-panel > *:not(:nth-child(3)) { display: none; }
@@ -38,14 +56,14 @@
     }
 
     .glass-panel {
-      background: rgba(15, 23, 42, 0.88);
+      background: rgba(15, 23, 42, 0.9);
       backdrop-filter: blur(20px);
       -webkit-backdrop-filter: blur(20px);
-      border: 1px solid rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.13);
     }
 
     .glass-card {
-      background: rgba(30, 41, 59, 0.74);
+      background: rgba(30, 41, 59, 0.76);
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
       border: 1px solid rgba(255, 255, 255, 0.08);
@@ -85,23 +103,22 @@
 </head>
 <body class="multi relative w-screen h-screen overflow-hidden flex flex-col" style="height:100dvh">
 
-  <!-- TOP HEADER: STATUS, PERSISTENT BUILD VERSION, LIDAR TOGGLE & 5-MODE SEGMENTED SWITCHER -->
-  <header class="absolute top-0 left-0 right-0 z-40 pt-10 pb-2.5 px-3.5 glass-panel border-b-0 rounded-b-3xl flex flex-col space-y-2 shadow-2xl">
+  <!-- TOP HEADER: STATUS, PERSISTENT BUILD VERSION & 5-MODE SEGMENTED SWITCHER -->
+  <header id="app-header" class="absolute top-0 left-0 right-0 z-40 pt-10 pb-2 px-3 glass-panel border-b-0 rounded-b-3xl flex flex-col space-y-1.5 shadow-2xl">
     <div class="flex items-center justify-between gap-1.5">
       <div class="flex items-center space-x-1.5 min-w-0">
         <div id="status-indicator" class="w-2.5 h-2.5 rounded-full bg-amber-500 status-pulse shrink-0"></div>
         <span class="text-[11px] font-bold tracking-wider uppercase text-sky-400 truncate">Hybrid SLAM</span>
         <span id="app-build-ver" class="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-cyan-950 text-cyan-300 border border-cyan-400/50 shrink-0">
-          v2026.12.25-1615
+          v2026.12.25-1635
         </span>
       </div>
       <div class="flex items-center space-x-1.5 shrink-0">
-        <!-- LiDAR Toggle Switch -->
         <button id="btn-toggle-lidar" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-950/90 text-emerald-300 border border-emerald-400/60 flex items-center gap-1 active:scale-95 transition shadow-sm">
           <i class="fa-solid fa-radar text-[9px] text-emerald-400"></i>
           <span id="lidar-btn-label">LiDAR: ON</span>
         </button>
-        <div id="status-text" class="text-[10px] font-bold text-slate-200 truncate max-w-[115px] text-right">
+        <div id="status-text" class="text-[10px] font-bold text-slate-200 truncate max-w-[125px] text-right">
           カメラ待機中...
         </div>
       </div>
@@ -141,7 +158,7 @@
       <!-- Color-Edge Shi-Tomasi Keypoints, Trails & PnP Reprojection Overlay -->
       <canvas id="tracking-canvas" class="absolute inset-0 w-full h-full z-20 pointer-events-none"></canvas>
 
-      <!-- Active Telemetry Pills (Top Left) -->
+      <!-- Active Telemetry Pills (Top Left in single camera mode) -->
       <div class="absolute top-32 left-3.5 z-30 pointer-events-none flex flex-col space-y-1.5">
         <div class="px-3 py-1 rounded-full text-[10px] font-mono bg-black/75 backdrop-blur-md border border-emerald-400/40 text-emerald-200 w-max flex items-center gap-1.5 shadow-lg">
           <i class="fa-solid fa-crosshairs text-emerald-400"></i>
@@ -180,28 +197,11 @@
       </div>
     </div>
 
-    <!-- GEO MAP VIEWPORT (背景地図 + GPS/SLAM) -->
-    <div id="geo-viewport" class="absolute inset-0 w-full h-full z-0 opacity-0 pointer-events-none transition-opacity duration-300 bg-slate-950 pt-28 pb-44 px-3.5">
-      <div class="relative w-full h-full rounded-2xl overflow-hidden border border-white/15">
-        <div id="geo-map" class="absolute inset-0"></div>
-        <div id="geo-controls" class="absolute top-2 left-2 z-[1000] flex flex-col gap-1.5">
-          <button id="btn-geo-layer" class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-slate-900/90 border border-white/20 text-slate-100 shadow">標準地図</button>
-          <button id="btn-snap-gps-geo" class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-600/90 border border-white/20 text-white shadow"><i class="fa-solid fa-crosshairs mr-1"></i>SLAMをGPS位置へ</button>
-          <button id="btn-geo-follow" class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-sky-600/90 border border-white/20 text-white shadow"><i class="fa-solid fa-location-crosshairs mr-1"></i>現在地追従</button>
-        </div>
-        <div class="absolute right-2 bottom-10 z-[1000] px-2 py-1 rounded-lg text-[9px] font-bold bg-slate-900/90 border border-white/20 text-slate-100 leading-snug">
-          <div><span style="color:#10b981">●</span> GPS</div>
-          <div><span style="color:#f43f5e">▲</span> SLAM(開始位置から)</div>
-        </div>
-        <div id="geo-msg" class="absolute left-2 right-2 bottom-2 z-[1000] px-3 py-1 rounded-xl text-[9px] font-bold bg-slate-900/90 border border-amber-400/40 text-amber-200 hidden"></div>
-      </div>
-    </div>
-
     <!-- 2. THREE.JS 3D SPATIAL RECONSTRUCTION VIEWPORT -->
     <div id="three-viewport" class="absolute inset-0 w-full h-full z-0 opacity-0 pointer-events-none transition-opacity duration-300">
       <div id="three-canvas-container" class="w-full h-full"></div>
 
-      <!-- 3D Map Legend & Controls (Top Left) -->
+      <!-- 3D Map Legend & Controls (Top Left in single 3D mode) -->
       <div class="absolute top-32 left-3.5 z-20 pointer-events-none flex flex-col space-y-1.5">
         <span class="text-[10px] font-medium text-slate-200 bg-black/75 px-3 py-1 rounded-full backdrop-blur-md border border-white/10 w-max">
           <i class="fa-solid fa-hand-pointer text-sky-400 mr-1"></i> ドラッグで回転 / 2本指ズーム (1マス=5m)
@@ -218,13 +218,13 @@
     </div>
 
     <!-- 3. DEDICATED 2D TOP-DOWN LIVE 2D MAP VIEWER & PNG EXPORT VIEWPORT -->
-    <div id="ortho-2d-viewport" class="absolute inset-0 w-full h-full z-0 opacity-0 pointer-events-none transition-opacity duration-300 bg-slate-950 flex flex-col pt-28 pb-44 px-3.5">
+    <div id="ortho-2d-viewport" class="absolute inset-0 w-full h-full z-0 opacity-0 pointer-events-none transition-opacity duration-300 bg-slate-950 flex flex-col px-3">
       <div class="glass-panel flex-1 rounded-3xl border border-sky-400/35 p-3 flex flex-col justify-between shadow-2xl overflow-hidden">
         <!-- Top Info & Capture / Regenerate Actions -->
         <div class="flex items-center justify-between gap-1.5 pb-1.5 border-b border-white/10 shrink-0">
           <div class="min-w-0">
             <div class="text-xs font-bold text-white flex items-center gap-1.5">
-              <i class="fa-solid fa-satellite text-sky-400"></i> リアルタイム2Dマップ (真上)
+              <i class="fa-solid fa-satellite text-sky-400"></i> リアルタイム2Dマップ (真上・北が上)
             </div>
             <div id="ortho-status-desc" class="text-[10px] text-slate-300 font-mono truncate">
               現在地を中心に表示
@@ -293,6 +293,15 @@
       </div>
     </div>
 
+    <!-- 4. GEO MAP VIEWPORT (ボタン類をすべて排除したクリーンな地図ウィンドウ) -->
+    <div id="geo-viewport" class="absolute inset-0 w-full h-full z-0 opacity-0 pointer-events-none transition-opacity duration-300 bg-slate-950 px-3">
+      <div class="relative w-full h-full rounded-2xl overflow-hidden border border-white/15">
+        <div id="geo-map" class="absolute inset-0"></div>
+        <!-- 測位待機時の控えめなステータスバナーのみ (操作ボタンは一切置かない) -->
+        <div id="geo-msg" class="pointer-events-none absolute left-1.5 right-1.5 bottom-1.5 z-[900] px-2 py-0.5 rounded-lg text-[9px] font-bold bg-slate-950/85 border border-amber-400/35 text-amber-200 truncate hidden"></div>
+      </div>
+    </div>
+
     <!-- TAPPABLE PICTURE-IN-PICTURE (PiP) WINDOW -->
     <div id="pip-window" class="pip-container absolute top-32 right-3.5 z-30 cursor-pointer glass-panel flex flex-col items-center justify-center">
       <div id="pip-content" class="relative w-full h-full overflow-hidden flex items-center justify-center"></div>
@@ -303,91 +312,107 @@
 
   </main>
 
-  <!-- COMPACT & COLLAPSIBLE CURRENT LOCATION / COMPASS / TILT TELEMETRY PANEL -->
-  <section id="telemetry-section" class="absolute bottom-[4.65rem] left-2.5 right-2.5 z-30 pointer-events-none">
-    <!-- Expanded Compact Telemetry Card (~94px tall) -->
-    <div id="telemetry-card" class="glass-panel px-2.5 py-1.5 rounded-2xl pointer-events-auto shadow-2xl border border-white/15 space-y-1">
-      <!-- Row 1: Header, Total Distance, Quick GPS Actions & Collapse/Hide Toggle -->
+  <!-- COMPACT, COLLAPSIBLE TELEMETRY & MAP CONTROL PANEL (全モード共通・地図操作ボタン統合) -->
+  <section id="telemetry-section" class="absolute left-2 right-2 z-30 pointer-events-none" style="bottom: 68px;">
+    <!-- Expanded Ultra-Compact Card -->
+    <div id="telemetry-card" class="glass-panel p-2 rounded-2xl pointer-events-auto shadow-2xl border border-white/15 space-y-1">
+      <!-- Row 1: Header + Distance + Live Compass North Badge + Collapse Toggle -->
       <div class="flex items-center justify-between gap-1">
         <div class="flex items-center gap-1.5 min-w-0">
           <span class="text-[10px] font-bold text-sky-300 flex items-center gap-1 shrink-0">
-            <i class="fa-solid fa-location-crosshairs"></i> 現在地
+            <i class="fa-solid fa-location-crosshairs"></i>現在地
           </span>
-          <span class="text-[10px] text-slate-300 font-mono truncate">
-            距離:<strong id="stat-dist" class="text-white ml-0.5">0.00m</strong>
+          <span class="text-[10px] font-mono text-slate-300 truncate">
+            移動 <strong id="stat-dist" class="text-white">0.00m</strong>
           </span>
         </div>
+
         <div class="flex items-center gap-1 shrink-0">
-          <button id="btn-snap-gps" class="px-1.5 py-0.5 rounded-md bg-sky-500/20 border border-sky-400/40 text-[8px] font-bold text-sky-200 active:scale-95">SLAM→GPS</button>
-          <button id="btn-gps-blend" class="px-1.5 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/40 text-[8px] font-bold text-emerald-200 active:scale-95">GPS補正: OFF</button>
-          <button id="btn-collapse-telemetry" class="px-2 py-0.5 rounded-md bg-slate-800/90 hover:bg-slate-700 border border-white/20 text-[9px] font-bold text-slate-200 flex items-center gap-1 active:scale-95" title="位置移動情報パネルをたたんで非表示">
+          <span id="compass-heading-badge" class="px-1.5 py-0.5 rounded-md bg-rose-950/85 border border-rose-400/45 text-[9px] font-mono font-bold text-rose-200 flex items-center gap-1">
+            <i class="fa-regular fa-compass text-rose-400"></i>
+            <span id="ori-compass">コンパス北: --°</span>
+          </span>
+          <button id="btn-collapse-telemetry" class="px-2 py-0.5 rounded-md bg-slate-800/90 hover:bg-slate-700 border border-white/20 text-[9px] font-bold text-slate-200 flex items-center gap-1 active:scale-95 transition">
             <span>たたむ</span>
             <i class="fa-solid fa-chevron-down text-[8px]"></i>
           </button>
         </div>
       </div>
 
-      <!-- Row 2: Compact X / Y / Z + Compass North Value -->
-      <div class="grid grid-cols-4 gap-1 text-center font-mono text-[10px]">
-        <div class="glass-card py-0.5 px-1 rounded-lg flex items-center justify-between">
-          <span class="text-[8px] text-slate-400">X</span>
-          <span id="pos-x" class="font-extrabold text-sky-300">0.00m</span>
+      <!-- Row 2: Compact X / Y / Z & North Base / Yaw / Pitch / Roll -->
+      <div class="grid grid-cols-7 gap-1 text-center font-mono text-[9px]">
+        <div class="glass-card py-0.5 px-1 rounded-md truncate">
+          <span class="text-slate-400">X</span> <span id="pos-x" class="font-bold text-sky-300">0.00m</span>
         </div>
-        <div class="glass-card py-0.5 px-1 rounded-lg flex items-center justify-between">
-          <span class="text-[8px] text-slate-400">Y</span>
-          <span id="pos-y" class="font-extrabold text-emerald-300">0.00m</span>
+        <div class="glass-card py-0.5 px-1 rounded-md truncate">
+          <span class="text-slate-400">Y</span> <span id="pos-y" class="font-bold text-emerald-300">0.00m</span>
         </div>
-        <div class="glass-card py-0.5 px-1 rounded-lg flex items-center justify-between">
-          <span class="text-[8px] text-slate-400">Z</span>
-          <span id="pos-z" class="font-extrabold text-purple-300">0.00m</span>
+        <div class="glass-card py-0.5 px-1 rounded-md truncate">
+          <span class="text-slate-400">Z</span> <span id="pos-z" class="font-bold text-purple-300">0.00m</span>
         </div>
-        <div class="bg-rose-950/75 py-0.5 px-1 rounded-lg border border-rose-400/40 flex items-center justify-between" title="コンパスからの北方向値">
-          <span class="text-[8px] font-bold text-rose-300"><i class="fa-regular fa-compass mr-0.5"></i>北</span>
-          <span id="ori-compass" class="font-extrabold text-rose-200">--°</span>
+        <div class="bg-slate-900/80 py-0.5 px-1 rounded-md border border-rose-400/25 truncate" title="SLAM開始正面(-Z)の真北基準角">
+          <span class="text-rose-300">北</span><span id="ori-north-base" class="font-bold text-rose-200 ml-0.5">仮0°</span>
+        </div>
+        <div class="bg-slate-900/80 py-0.5 px-1 rounded-md border border-white/5 truncate">
+          <span class="text-slate-400">方</span><span id="ori-yaw" class="font-bold text-fuchsia-300 ml-0.5">0°</span>
+        </div>
+        <div class="bg-slate-900/80 py-0.5 px-1 rounded-md border border-white/5 truncate">
+          <span class="text-slate-400">縦</span><span id="ori-pitch" class="font-bold text-amber-300 ml-0.5">0°</span>
+        </div>
+        <div class="bg-slate-900/80 py-0.5 px-1 rounded-md border border-white/5 truncate">
+          <span class="text-slate-400">横</span><span id="ori-roll" class="font-bold text-cyan-300 ml-0.5">0°</span>
         </div>
       </div>
 
-      <!-- Row 3: Compact Yaw / Pitch / Roll + Map North Offset -->
-      <div class="grid grid-cols-4 gap-1 text-center font-mono text-[9px] text-slate-300">
-        <div class="bg-slate-900/75 py-0.5 px-1 rounded-md border border-white/5 truncate">方位:<span id="ori-yaw" class="font-bold text-fuchsia-300 ml-0.5">0.0°</span></div>
-        <div class="bg-slate-900/75 py-0.5 px-1 rounded-md border border-white/5 truncate">上下:<span id="ori-pitch" class="font-bold text-amber-300 ml-0.5">0.0°</span></div>
-        <div class="bg-slate-900/75 py-0.5 px-1 rounded-md border border-white/5 truncate">左右:<span id="ori-roll" class="font-bold text-cyan-300 ml-0.5">0.0°</span></div>
-        <div class="bg-slate-900/75 py-0.5 px-1 rounded-md border border-rose-400/20 truncate" title="3D/2Dマップの北方向補正角">北基準:<span id="ori-north-offset" class="font-bold text-rose-300 ml-0.5">仮0°</span></div>
+      <!-- Row 3: Compact Single-Line GPS & SLAM Georef Coordinates -->
+      <div class="grid grid-cols-2 gap-1.5 bg-slate-900/80 px-2 py-0.5 rounded-lg border border-white/10 font-mono text-[9px]">
+        <div class="text-emerald-300 truncate"><span class="text-emerald-400">●GPS</span> <span id="gps-line1">追跡開始で取得</span></div>
+        <div class="text-sky-300 truncate text-right"><span class="text-rose-400">▲SLAM</span> <span id="gps-line2">GPS待ち</span></div>
       </div>
 
-      <!-- Row 4: Compact Single-Line GPS & SLAM Georef Status -->
-      <div class="grid grid-cols-2 gap-1.5 bg-slate-900/75 px-2 py-0.5 rounded-lg border border-emerald-400/20 font-mono text-[9px]">
-        <div class="text-emerald-300 truncate"><i class="fa-solid fa-satellite mr-1"></i><span id="gps-line1">GPS: 追跡開始で取得</span></div>
-        <div class="text-sky-300 truncate text-right"><i class="fa-solid fa-location-dot mr-1"></i><span id="gps-line2">SLAM: GPS待ち</span></div>
+      <!-- Row 4: Geo Map & GPS Alignment 4-Button Control Bar (地図ウィンドウから移動) -->
+      <div class="grid grid-cols-4 gap-1 pt-0.5">
+        <button id="btn-geo-layer" class="py-1 px-1 rounded-lg text-[9px] font-bold bg-slate-800/95 border border-white/20 text-slate-100 active:scale-95 transition truncate">
+          <i class="fa-solid fa-layer-group text-sky-400 mr-0.5"></i><span id="label-geo-layer">標準地図</span>
+        </button>
+        <button id="btn-geo-follow" class="py-1 px-1 rounded-lg text-[9px] font-bold bg-sky-600/85 border border-sky-300/40 text-white active:scale-95 transition truncate">
+          地図追従:ON
+        </button>
+        <button id="btn-snap-gps" class="py-1 px-1 rounded-lg text-[9px] font-bold bg-emerald-600/30 border border-emerald-400/50 text-emerald-100 active:scale-95 transition truncate">
+          SLAM→GPS
+        </button>
+        <button id="btn-gps-blend" class="py-1 px-1 rounded-lg text-[9px] font-bold bg-slate-800/90 border border-emerald-400/35 text-emerald-200 active:scale-95 transition truncate">
+          GPS補正:OFF
+        </button>
       </div>
     </div>
 
-    <!-- Collapsed Mini Pill (Shown when Telemetry Panel is folded/hidden) -->
+    <!-- Collapsed Mini Floating Pill (たたんだ状態の復元ボタン) -->
     <div id="telemetry-collapsed-bar" class="hidden flex justify-end">
-      <button id="btn-expand-telemetry" class="pointer-events-auto glass-panel px-3 py-1 rounded-full border border-sky-400/45 shadow-xl flex items-center gap-1.5 text-[10px] font-bold text-sky-200 active:scale-95 transition">
+      <button id="btn-expand-telemetry" class="pointer-events-auto glass-panel px-3 py-1 rounded-full border border-sky-400/45 shadow-xl flex items-center gap-1.5 text-[10px] font-bold text-sky-100 active:scale-95 transition">
         <i class="fa-solid fa-location-crosshairs text-sky-400"></i>
-        <span>位置情報</span>
-        <span id="collapsed-north-badge" class="font-mono text-rose-300">北--°</span>
-        <i class="fa-solid fa-chevron-up text-[9px] text-slate-300"></i>
+        <span>位置・地図操作 (<span id="collapsed-north-label" class="font-mono text-rose-300">北: --°</span>)</span>
+        <i class="fa-solid fa-chevron-up text-[9px] text-sky-300"></i>
       </button>
     </div>
   </section>
 
   <!-- STREAMLINED 3-BUTTON BOTTOM ACTION DOCK -->
-  <footer class="absolute bottom-0 left-0 right-0 z-40 pb-5 pt-2.5 px-3.5 glass-panel border-t-0 rounded-t-3xl grid grid-cols-3 gap-2 shadow-2xl">
+  <footer id="app-footer" class="absolute bottom-0 left-0 right-0 z-40 pb-4 pt-2 px-3 glass-panel border-t-0 rounded-t-3xl grid grid-cols-3 gap-2 shadow-2xl">
     <!-- 1. Start Camera & Gyro -->
-    <button id="btn-start-cam" class="py-2.5 px-2 rounded-2xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 flex items-center justify-center space-x-1.5 text-emerald-200 active:scale-95 transition">
+    <button id="btn-start-cam" class="py-2 px-2 rounded-2xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 flex items-center justify-center space-x-1.5 text-emerald-200 active:scale-95 transition">
       <i class="fa-solid fa-video text-xs text-emerald-400"></i>
       <span id="label-cam-btn" class="text-xs font-bold">追跡開始</span>
     </button>
 
     <!-- 2. Reset Origin -->
-    <button id="btn-reset-origin" class="py-2.5 px-2 rounded-2xl glass-button flex items-center justify-center space-x-1.5 text-rose-200 active:scale-95 transition">
+    <button id="btn-reset-origin" class="py-2 px-2 rounded-2xl glass-button flex items-center justify-center space-x-1.5 text-rose-200 active:scale-95 transition">
       <i class="fa-solid fa-rotate-left text-xs text-rose-400"></i>
       <span class="text-xs font-bold">原点リセット</span>
     </button>
+
     <!-- 3. Save 2D Ortho Map PNG / Data Output -->
-    <button id="btn-open-map-export" class="py-2.5 px-2 rounded-2xl bg-sky-500/25 hover:bg-sky-500/35 border border-sky-400/50 flex items-center justify-center space-x-1.5 text-sky-100 active:scale-95 transition">
+    <button id="btn-open-map-export" class="py-2 px-2 rounded-2xl bg-sky-500/25 hover:bg-sky-500/35 border border-sky-400/50 flex items-center justify-center space-x-1.5 text-sky-100 active:scale-95 transition">
       <i class="fa-solid fa-download text-xs text-sky-300"></i>
       <span class="text-xs font-bold">データ出力</span>
     </button>
@@ -398,15 +423,16 @@
 
   <script>
     /**
-     * GPS-less Visual-Inertial + LiDAR Hybrid SLAM Current Location & Orthophoto Map App
-     * Features:
-     * - Starts directly in Simultaneous 4-View Mode ('multi': Camera, 3D Map, 2D Map, Geo Map)
-     * - Compact, Collapsible/Hideable Position Movement & Compass North Telemetry Panel
-     * - Live Compass North display + immediate 3D Map & 2D Map North orientation correction
-     * - Floor-Plane Visual-Inertial Odometry + PDR Step Estimation + 3D Gaussian Splatting + 2400x2400 PNG & GeoJSON Export
-     * Version: v2026.12.25-1615
+     * GPS-less Visual-Inertial + LiDAR Hybrid SLAM Current Location & Map App
+     * Build: v2026.12.25-1635
+     * Upgrades:
+     * 1. Launches directly in Simultaneous 4-View ('multi') mode.
+     * 2. Tilt/Roll/Inversion-compensated 3D Compass North calculation (iOS webkitCompassHeading alphaTrue reconstruction + Android deviceorientationabsolute)
+     *    with immediate 3D Map, 2D Map, and Geo Map orientation correction whenever compass North updates.
+     * 3. Zero overlapping buttons inside the Geo Map viewport (#geo-viewport); all map controls consolidated into the compact collapsible telemetry panel.
+     * 4. Compact, collapsible telemetry panel available across all modes with dynamic viewport resizing.
      */
-    const APP_BUILD_VERSION = "v2026.12.25-1615";
+    const APP_BUILD_VERSION = "v2026.12.25-1635";
 
     // Pinhole Camera Intrinsics (iPhone Rear Wide ~68 deg horizontal FOV)
     let PROC_WIDTH = 320;
@@ -423,7 +449,7 @@
     const LIDAR_MAX_RANGE_M = 5.50;
     const MAX_MAP_POINTS = 60000;
 
-    // Keyframe Capture Buffer (960x720 base aspect) for Nadir-Weighted Orthophoto Reconstruction
+    // Keyframe Capture Buffer
     const ORTHO_KF_W = 960;
     const ORTHO_KF_H = 720;
     const MAX_ORTHO_KEYFRAMES = 60;
@@ -435,7 +461,7 @@
 
     // Live Ground Orthomosaic Canvas for 3D Map Ground Plane Texture
     const LIVE_ORTHO_RES = 1024;
-    const LIVE_ORTHO_SPAN_M = 40.0; // 40m x 40m ground area around origin
+    const LIVE_ORTHO_SPAN_M = 40.0;
     const liveOrthoCanvas = document.createElement('canvas');
     liveOrthoCanvas.width = LIVE_ORTHO_RES;
     liveOrthoCanvas.height = LIVE_ORTHO_RES;
@@ -445,7 +471,7 @@
     const state = {
       isCameraReady: false,
       isTracking: false,
-      viewMode: 'multi', // Launch directly in Simultaneous 4-View ('multi') mode
+      viewMode: 'multi', // アプリ起動時は同時表示モード('multi')から開始
       telemetryCollapsed: false,
       hasSensorPermission: false,
       lastFrameTime: performance.now(),
@@ -474,8 +500,9 @@
       prevFrameQuaternion: null,
       yawCalibrationQuat: null,
 
-      // Compass Heading State (Degrees clockwise from Magnetic/True North: 0=N, 90=E, 180=S, 270=W)
+      // Tilt-Compensated True/Magnetic Compass Heading of Camera Optical Axis (0=N, 90=E, 180=S, 270=W)
       compassHeadingDeg: null,
+      hasAbsoluteOrientationEvent: false,
 
       // Gyroscope Angular Velocity & ZUPT Pure-Rotation Lock State
       angularVelocityDegPerSec: 0,
@@ -507,11 +534,20 @@
       // Stored Keyframe Snapshots
       orthoKeyframes: [],
 
-      // Visualization Settings
+      // Distance Prompt Inline Modal Replacement (No blocking prompt if not needed, safe input)
       pointSize: 0.055
     };
 
     // --- DOM References ---
+    const appHeader = document.getElementById('app-header');
+    const appFooter = document.getElementById('app-footer');
+    const telemetrySection = document.getElementById('telemetry-section');
+    const telemetryCard = document.getElementById('telemetry-card');
+    const telemetryCollapsedBar = document.getElementById('telemetry-collapsed-bar');
+    const btnCollapseTelemetry = document.getElementById('btn-collapse-telemetry');
+    const btnExpandTelemetry = document.getElementById('btn-expand-telemetry');
+    const collapsedNorthLabel = document.getElementById('collapsed-north-label');
+
     const videoElem = document.getElementById('camera-feed');
     const trackingCanvas = document.getElementById('tracking-canvas');
     const trackingCtx = trackingCanvas.getContext('2d');
@@ -521,6 +557,7 @@
     const cameraViewport = document.getElementById('camera-viewport');
     const threeViewport = document.getElementById('three-viewport');
     const ortho2DViewport = document.getElementById('ortho-2d-viewport');
+    const geoViewport = document.getElementById('geo-viewport');
     const pipWindow = document.getElementById('pip-window');
     const pipContent = document.getElementById('pip-content');
     const pipLabel = document.getElementById('pip-label');
@@ -534,7 +571,6 @@
     const segBtn2D = document.getElementById('seg-btn-2d');
     const segBtnGeo = document.getElementById('seg-btn-geo');
     const segBtnMulti = document.getElementById('seg-btn-multi');
-    const geoViewport = document.getElementById('geo-viewport');
 
     const btnToggleLidar = document.getElementById('btn-toggle-lidar');
     const lidarBtnLabel = document.getElementById('lidar-btn-label');
@@ -549,13 +585,6 @@
     const zuptLockLabel = document.getElementById('zupt-lock-label');
     const nadirHintBanner = document.getElementById('nadir-hint-banner');
 
-    // Compact & Collapsible Telemetry DOM Elements
-    const telemetryCard = document.getElementById('telemetry-card');
-    const telemetryCollapsedBar = document.getElementById('telemetry-collapsed-bar');
-    const btnCollapseTelemetry = document.getElementById('btn-collapse-telemetry');
-    const btnExpandTelemetry = document.getElementById('btn-expand-telemetry');
-    const collapsedNorthBadge = document.getElementById('collapsed-north-badge');
-
     const posXElem = document.getElementById('pos-x');
     const posYElem = document.getElementById('pos-y');
     const posZElem = document.getElementById('pos-z');
@@ -564,7 +593,7 @@
     const pitchElem = document.getElementById('ori-pitch');
     const rollElem = document.getElementById('ori-roll');
     const compassElem = document.getElementById('ori-compass');
-    const northOffsetElem = document.getElementById('ori-north-offset');
+    const northBaseElem = document.getElementById('ori-north-base');
 
     const btnStartCam = document.getElementById('btn-start-cam');
     const labelCamBtn = document.getElementById('label-cam-btn');
@@ -593,7 +622,7 @@
     let trajectoryMeshGroup, pillarsGroup;
     let startMarkerMesh, currentMarkerMesh;
     let worldRoot, compassGroup, rootAngle = null, pointCloudParticles, pointCloudGeometry, cloudBuf = null;
-    const SHOW_FLOOR_PHOTO = false; // 床の平面写真は表示しない
+    const SHOW_FLOOR_PHOTO = false;
     let cameraAvatarGroup, levelHorizonRingMesh;
 
     // 3D Orbit Camera Parameters
@@ -614,21 +643,89 @@
 
       clearLiveOrthoTexture();
       initThreeJS();
-      resizeCanvases();
-      window.addEventListener('resize', resizeCanvases);
-
+      initGeoMap();
       setupEventListeners();
-      // アプリ起動時は同時表示モード('multi')から開始
+
+      // 起動時は同時表示モード('multi')から開始
       setViewMode('multi');
+      updateDynamicLayout();
+      window.addEventListener('resize', () => {
+        updateDynamicLayout();
+        resizeCanvases();
+      });
 
       setStatus('停止中', 'bg-amber-500');
       updateRunStatus();
+      updateCompassUI();
       requestAnimationFrame(mainLoop);
     });
 
     /**
-     * Detect WebXR 'depth-sensing' API and iPhone/iPad Pro LiDAR Hardware Heuristic
+     * Dynamically calculates exact pixel bounds for Header, Telemetry Panel, and Footer
+     * so 2x2 simultaneous viewports and single viewports never overlap on smartphones
+     * and expand automatically when the telemetry panel is folded.
      */
+    function updateDynamicLayout() {
+      const footerH = appFooter ? appFooter.offsetHeight : 64;
+      const headerH = appHeader ? appHeader.offsetHeight : 96;
+
+      if (telemetrySection) {
+        telemetrySection.style.bottom = `${footerH + 4}px`;
+      }
+
+      const telemH = telemetrySection ? telemetrySection.offsetHeight : 0;
+      const topPx = headerH + 5;
+      const bottomPx = footerH + telemH + 8;
+      const availH = Math.max(120, window.innerHeight - topPx - bottomPx);
+
+      if (state.viewMode === 'multi') {
+        const gap = 5;
+        const cellH = Math.floor((availH - gap) / 2);
+        const allViewports = [cameraViewport, threeViewport, ortho2DViewport, geoViewport];
+        const cells = [[0, 0, 'カメラ'], [0, 1, '3Dマップ'], [1, 0, '2Dマップ'], [1, 1, '地図']];
+
+        allViewports.forEach((v, i) => {
+          const [r, c, name] = cells[i];
+          v.className = 'absolute z-10 opacity-100 pointer-events-auto overflow-hidden rounded-xl border border-white/20 bg-slate-950' + (v === ortho2DViewport ? ' flex flex-col' : '');
+          Object.assign(v.style, {
+            left: c ? 'calc(50% + 2.5px)' : '6px',
+            width: 'calc(50% - 8.5px)',
+            top: `${topPx + r * (cellH + gap)}px`,
+            height: `${cellH}px`,
+            paddingTop: '0px',
+            paddingBottom: '0px'
+          });
+          if (!v.querySelector('.multi-label')) {
+            const lb = document.createElement('div');
+            lb.className = 'multi-label';
+            lb.textContent = name;
+            v.appendChild(lb);
+          }
+        });
+      } else {
+        [cameraViewport, threeViewport].forEach(v => {
+          v.style.left = '';
+          v.style.width = '';
+          v.style.top = '';
+          v.style.height = '';
+        });
+        [ortho2DViewport, geoViewport].forEach(v => {
+          v.style.left = '0px';
+          v.style.width = '100%';
+          v.style.top = '0px';
+          v.style.height = '100%';
+          v.style.paddingTop = `${topPx}px`;
+          v.style.paddingBottom = `${bottomPx}px`;
+        });
+      }
+
+      resizeCanvases();
+      syncRendererSize();
+      if (geo.map) {
+        geo.map.invalidateSize({ animate: false });
+      }
+    }
+
     async function detectLiDARCapability() {
       let webxrDepthSupported = false;
       try {
@@ -718,7 +815,7 @@
         const containerW = threeCanvasContainer.clientWidth || width;
         const containerH = threeCanvasContainer.clientHeight || height;
         renderer3D.setSize(containerW, containerH);
-        camera3D.aspect = containerW / containerH;
+        camera3D.aspect = containerW / Math.max(1, containerH);
         camera3D.updateProjectionMatrix();
       }
     }
@@ -811,51 +908,96 @@
     }
 
     // ==========================================
-    // 2. SENSORS, COMPASS NORTH & UI EVENT HANDLERS
+    // 2. ACCURATE 3D COMPASS NORTH EXTRACTION & REAL-TIME MAP ALIGNMENT
     // ==========================================
-    function setTelemetryCollapsed(collapsed) {
-      state.telemetryCollapsed = collapsed;
-      telemetryCard.classList.toggle('hidden', collapsed);
-      telemetryCollapsedBar.classList.toggle('hidden', !collapsed);
-      updateViewportLayout();
+
+    /**
+     * W3C DeviceOrientation (alpha, beta, gamma) -> Three.js Y-up Quaternion
+     * When alphaDeg is true Earth azimuth (0 = North, CCW positive in W3C ENU),
+     * the resulting quaternion lives in Earth frame (+X = East, +Y = Up, -Z = North).
+     */
+    function computeDeviceQuaternion(alphaDeg, betaDeg, gammaDeg) {
+      const alpha = THREE.MathUtils.degToRad(alphaDeg);
+      const beta = THREE.MathUtils.degToRad(betaDeg);
+      const gamma = THREE.MathUtils.degToRad(gammaDeg);
+
+      const screenAngle = (window.screen && window.screen.orientation && typeof window.screen.orientation.angle === 'number')
+        ? window.screen.orientation.angle
+        : (typeof window.orientation === 'number' ? window.orientation : 0);
+      const orient = THREE.MathUtils.degToRad(screenAngle);
+
+      const zee = new THREE.Vector3(0, 0, 1);
+      const euler = new THREE.Euler(beta, alpha, -gamma, 'YXZ');
+      const q = new THREE.Quaternion().setFromEuler(euler);
+      const q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
+      const q0 = new THREE.Quaternion().setFromAxisAngle(zee, -orient);
+
+      q.multiply(q1);
+      q.multiply(q0);
+      return q;
     }
 
-    function cardinalLabelJP(degVal) {
+    /**
+     * Roll-invariant horizontal camera yaw extractor (radians CCW from -Z axis around +Y).
+     * - Primarily uses the camera optical axis look = (0, 0, -1) projected onto XZ so left/right roll
+     *   never biases the compass heading (unlike the previous (-Z + Y) vector sum).
+     * - When pointing nearly straight down or straight up (hypot(look.x, look.z) < 0.35),
+     *   smoothly blends to the screen top axis up = (0, 1, 0) (sign-adjusted for downward vs upward pitch).
+     */
+    function getHorizontalYawRad(q) {
+      const look = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+      const lookHoriz = Math.hypot(look.x, look.z);
+
+      if (lookHoriz >= 0.35) {
+        return Math.atan2(-look.x, -look.z);
+      }
+
+      const sign = look.y <= 0 ? 1 : -1;
+      const t = Math.max(0, Math.min(1, (lookHoriz - 0.08) / 0.27));
+      const hx = look.x * t + (up.x * sign) * (1 - t);
+      const hz = look.z * t + (up.z * sign) * (1 - t);
+      if (Math.hypot(hx, hz) < 1e-5) return 0;
+      return Math.atan2(-hx, -hz);
+    }
+
+    function cardinalJP(degVal) {
       const dirs = ['北', '北東', '東', '南東', '南', '南西', '西', '北西'];
       return dirs[Math.round((((degVal % 360) + 360) % 360) / 45) % 8];
     }
 
-    function updateCompassNorthReadout() {
+    function updateCompassUI() {
       if (state.compassHeadingDeg !== null) {
-        const d = Math.round(state.compassHeadingDeg) % 360;
-        const cLabel = `${d}°${cardinalLabelJP(d)}`;
-        if (compassElem) compassElem.textContent = cLabel;
-        if (collapsedNorthBadge) collapsedNorthBadge.textContent = `北${d}°`;
+        const cDeg = Math.round(state.compassHeadingDeg) % 360;
+        const dirTxt = cardinalJP(cDeg);
+        if (compassElem) compassElem.textContent = `コンパス北: ${cDeg}°(${dirTxt})`;
+        if (collapsedNorthLabel) collapsedNorthLabel.textContent = `北: ${cDeg}°${dirTxt}`;
       } else if (gps.northDeg !== null) {
-        const slamYawDeg = getHorizontalSlamYawDeg(state.avatarQuaternion);
-        const estHeading = Math.round((gps.northDeg - slamYawDeg + 360) % 360) % 360;
-        if (compassElem) compassElem.textContent = `${estHeading}°${cardinalLabelJP(estHeading)}`;
-        if (collapsedNorthBadge) collapsedNorthBadge.textContent = `北${estHeading}°`;
+        const slamYawRad = getHorizontalYawRad(getCameraEffectiveQuaternion());
+        const estDeg = Math.round((gps.northDeg - THREE.MathUtils.radToDeg(slamYawRad) + 360) % 360) % 360;
+        const dirTxt = cardinalJP(estDeg);
+        if (compassElem) compassElem.textContent = `推定方位: ${estDeg}°(${dirTxt})`;
+        if (collapsedNorthLabel) collapsedNorthLabel.textContent = `北: ${estDeg}°`;
       } else {
-        if (compassElem) compassElem.textContent = '--°';
-        if (collapsedNorthBadge) collapsedNorthBadge.textContent = '北--°';
+        if (compassElem) compassElem.textContent = `コンパス北: --°`;
+        if (collapsedNorthLabel) collapsedNorthLabel.textContent = `北: --°`;
       }
 
-      if (northOffsetElem) {
-        northOffsetElem.textContent = gps.northDeg === null
+      if (northBaseElem) {
+        northBaseElem.textContent = gps.northDeg === null
           ? '仮0°'
-          : `${Math.round(gps.northDeg)}°`;
+          : `${Math.round(gps.northDeg) % 360}°`;
       }
     }
 
     /**
-     * Triggered whenever the Compass / GPS North reference angle (gps.northDeg) changes:
-     * Immediately updates the UI and corrects both the 3D Map and 2D Map orientations.
+     * Immediately corrects 3D Map, 2D Top-Down Map, and Geo Map orientation
+     * whenever the Compass North offset (gps.northDeg) is acquired or updated.
      */
-    function onCompassNorthChanged(immediateSnap = false) {
-      updateCompassNorthReadout();
+    function applyNorthOrientationCorrection(immediateSnap = false) {
+      updateCompassUI();
 
-      // 1. Correct 3D Map World Orientation
+      // 1. 3Dマップの世界回転角を即時補正
       if (worldRoot) {
         const targetAngle = -THREE.MathUtils.degToRad(gps.northDeg ?? 0);
         if (immediateSnap || rootAngle === null) {
@@ -867,17 +1009,147 @@
         worldRoot.updateMatrixWorld(true);
       }
 
-      // 2. Immediately schedule / redraw 2D Top-Down Map with updated North rotation
+      // 2. 2Dマップの北方向回転を即時再描画
       map2d.at = 0;
       if (state.viewMode === '2d' || state.viewMode === 'multi') {
         drawTopDownMap(exportMapCtx, exportMapCanvas.width / 1200);
         map2d.at = performance.now();
       }
 
-      // 3. Refresh GeoMap arrow & SLAM track alignment if visible
+      // 3. 背景地図のSLAM矢印と軌跡回転を即時補正
       if (geo.map && (state.viewMode === 'geo' || state.viewMode === 'multi')) {
         updateGeoMap(false);
       }
+    }
+
+    /**
+     * Fuse Earth-referenced 3D quaternion (absQuat) with current SLAM yaw to update
+     * live camera compass heading and SLAM origin North offset (gps.northDeg).
+     */
+    function updateCompassFromAbsoluteQuaternion(absQuat) {
+      // In Earth frame (+X=East, -Z=North), getHorizontalYawRad returns CCW angle from North (-Z),
+      // so clockwise compass bearing (0=N, 90=E, 180=S, 270=W) is (-yawDeg + 360) % 360.
+      const absYawRad = getHorizontalYawRad(absQuat);
+      const currentCompassDeg = (-THREE.MathUtils.radToDeg(absYawRad) + 360) % 360;
+      state.compassHeadingDeg = currentCompassDeg;
+
+      if (state.yawCalibrationQuat === null) {
+        updateCompassUI();
+        return;
+      }
+
+      const slamYawRad = getHorizontalYawRad(state.avatarQuaternion);
+      const estNorthDeg = (currentCompassDeg + THREE.MathUtils.radToDeg(slamYawRad) + 360) % 360;
+
+      // 初回コンパス確定時(またはGPS移動推定からの切替時)は遅延なしで即座にスナップ
+      if (gps.northDeg === null || gps.northSrc !== 'コンパス') {
+        gps.northDeg = estNorthDeg;
+        gps.northSrc = 'コンパス';
+        applyNorthOrientationCorrection(true);
+        return;
+      }
+
+      // 通常追跡中は角速度が落ち着いているタイミングで滑らかに補正し、変化時に3D/2Dマップを更新
+      if (state.angularVelocityDegPerSec < 45) {
+        const diff = ((estNorthDeg - gps.northDeg + 540) % 360) - 180;
+        const blend = Math.abs(diff) > 15 ? 0.28 : 0.08;
+        const nextNorth = (gps.northDeg + diff * blend + 360) % 360;
+        const changed = Math.abs(((nextNorth - gps.northDeg + 540) % 360) - 180);
+        gps.northDeg = nextNorth;
+        if (changed >= 0.15) {
+          applyNorthOrientationCorrection(false);
+        } else {
+          updateCompassUI();
+        }
+      } else {
+        updateCompassUI();
+      }
+    }
+
+    /**
+     * Android / W3C 'deviceorientationabsolute' handler
+     */
+    function handleAbsoluteOrientation(e) {
+      if (e.alpha === null || e.beta === null || e.gamma === null) return;
+      state.hasAbsoluteOrientationEvent = true;
+      const absQuat = computeDeviceQuaternion(e.alpha, e.beta, e.gamma);
+      updateCompassFromAbsoluteQuaternion(absQuat);
+    }
+
+    /**
+     * Main DeviceOrientation handler (iOS Safari webkitCompassHeading + relative 3D Gyro Quaternion)
+     */
+    function handleOrientation(e) {
+      if (e.alpha === null || e.beta === null || e.gamma === null) return;
+      if (state.sensor.initAlpha === null) {
+        state.sensor.initAlpha = e.alpha;
+        state.sensor.initBeta = e.beta;
+        state.sensor.initGamma = e.gamma;
+      }
+
+      // 1. Relative Euler backup
+      let yaw = e.alpha - state.sensor.initAlpha;
+      if (yaw > 180) yaw -= 360;
+      if (yaw < -180) yaw += 360;
+      state.pose.yaw = yaw;
+      state.pose.pitch = e.beta - state.sensor.initBeta;
+      state.pose.roll = -(e.gamma - state.sensor.initGamma);
+
+      // 2. Gimbal-lock-free 3D Quaternion calibrated with roll-invariant getHorizontalYawRad
+      const rawQuat = computeDeviceQuaternion(e.alpha, e.beta, e.gamma);
+      if (state.yawCalibrationQuat === null) {
+        const initHeading = getHorizontalYawRad(rawQuat);
+        state.yawCalibrationQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -initHeading);
+      }
+      state.avatarQuaternion.copy(state.yawCalibrationQuat).multiply(rawQuat);
+
+      // 3. iOS Safari 3D Tilt/Roll/Inversion-Compensated Compass Reconstruction:
+      // In iOS Safari, webkitCompassHeading is the clockwise azimuth of the device +Y axis,
+      // which flips 180 deg when |beta| > 90 deg and shifts under combined pitch + roll.
+      // Reconstruct Earth-referenced W3C alphaTrue and compute full 3D absQuat!
+      const hasValidWebkitCompass =
+        typeof e.webkitCompassHeading === 'number' &&
+        isFinite(e.webkitCompassHeading) &&
+        !(typeof e.webkitCompassAccuracy === 'number' && e.webkitCompassAccuracy < 0);
+
+      if (hasValidWebkitCompass) {
+        const absBeta = Math.abs(e.beta);
+        const inSingularityZone = absBeta >= 86 && absBeta <= 94;
+        // Skip noisy 90-deg vertical singularity zone unless gps.northDeg has never been initialized yet
+        if (!inSingularityZone || gps.northDeg === null) {
+          const alphaTrue = absBeta <= 90
+            ? (360 - e.webkitCompassHeading + 360) % 360
+            : (180 - e.webkitCompassHeading + 360) % 360;
+          const absQuat = computeDeviceQuaternion(alphaTrue, e.beta, e.gamma);
+          updateCompassFromAbsoluteQuaternion(absQuat);
+        } else {
+          updateCompassUI();
+        }
+      } else if (!state.hasAbsoluteOrientationEvent && e.absolute === true) {
+        const absQuat = computeDeviceQuaternion(e.alpha, e.beta, e.gamma);
+        updateCompassFromAbsoluteQuaternion(absQuat);
+      } else {
+        updateCompassUI();
+      }
+
+      // 4. Compact Attitude Readouts
+      const slamYawDeg = THREE.MathUtils.radToDeg(getHorizontalYawRad(state.avatarQuaternion));
+      const tiltEuler = new THREE.Euler().setFromQuaternion(state.avatarQuaternion, 'YXZ');
+      yawElem.textContent = `${Math.round(slamYawDeg)}°`;
+      pitchElem.textContent = `${Math.round(THREE.MathUtils.radToDeg(tiltEuler.x))}°`;
+      rollElem.textContent = `${Math.round(THREE.MathUtils.radToDeg(tiltEuler.z))}°`;
+    }
+
+    // ==========================================
+    // 3. UI & VIEWPORT EVENT HANDLERS
+    // ==========================================
+    function setTelemetryCollapsed(collapsed) {
+      state.telemetryCollapsed = collapsed;
+      telemetryCard.classList.toggle('hidden', collapsed);
+      telemetryCollapsedBar.classList.toggle('hidden', !collapsed);
+      requestAnimationFrame(() => {
+        updateDynamicLayout();
+      });
     }
 
     function setupEventListeners() {
@@ -886,7 +1158,7 @@
         if (starting) return;
         if (state.isTracking) { stopTracking(); return; }
         starting = true;
-        startGPS(); // 位置情報の許可はタップ操作内で要求
+        startGPS();
         vo.prevPyr = null;
         state.activeAnchors = [];
         state.pose.y = 0;
@@ -917,7 +1189,7 @@
       segBtnGeo.addEventListener('click', () => setViewMode('geo'));
       segBtnMulti.addEventListener('click', () => setViewMode('multi'));
 
-      // Bottom Dock "データ出力" opens 2D Map view & triggers PNG download
+      // Bottom Dock "データ出力"
       btnOpenMapExport.addEventListener('click', () => {
         if (state.viewMode !== '2d') {
           setViewMode('2d');
@@ -931,7 +1203,7 @@
         setViewMode(state.viewMode === 'camera' ? '3d' : 'camera');
       });
 
-      // 2D Orthomosaic Controls
+      // 2D Map Controls
       btnCaptureNowOrtho.addEventListener('click', () => { map2d.follow = true; syncMap2dButtons(); triggerOrthomosaicReconstruction(); });
       btnRebuildOrtho.addEventListener('click', () => { map2d.follow = false; syncMap2dButtons(); triggerOrthomosaicReconstruction(); });
       exportMapCanvas.addEventListener('click', () => {
@@ -942,15 +1214,22 @@
         triggerOrthomosaicReconstruction();
       });
 
+      // Geo Map & GPS Controls (located inside the compact telemetry panel)
+      gpsEl('btn-geo-layer').addEventListener('click', cycleGeoMapLayer);
+      gpsEl('btn-geo-follow').addEventListener('click', () => {
+        geo.follow = !geo.follow;
+        syncGeoButtons();
+        if (geo.follow) updateGeoMap(true);
+      });
       gpsEl('btn-snap-gps').addEventListener('click', snapSlamToGps);
-      gpsEl('btn-snap-gps-geo').addEventListener('click', snapSlamToGps);
       gpsEl('btn-gps-blend').addEventListener('click', () => { gps.blend = !gps.blend; updateGpsUI(); });
+
       gpsEl('btn-download-geojson').addEventListener('click', downloadGeoJSON);
       gpsEl('chk-export-gps').addEventListener('change', triggerOrthomosaicReconstruction);
+
       sliderGroundHeight.addEventListener('input', (e) => {
         labelGroundHeight.textContent = `${parseFloat(e.target.value).toFixed(2)}m`;
       });
-      // 離したときに、既存の軌跡・点群も含めて拡縮する
       sliderGroundHeight.addEventListener('change', (e) => {
         const next = parseFloat(e.target.value);
         rescaleWorld(next / state.groundPlaneY);
@@ -958,10 +1237,9 @@
         setStatus(`床面高さを ${(-next).toFixed(2)}m に変更`, 'bg-sky-500');
       });
 
-      // 実際に動かした距離を入力して、距離の基準を合わせる
       btnAutoGroundHeight.addEventListener('click', () => {
         if (state.totalDistance < 0.1) {
-          setStatus('先に動かして距離を計測してください', 'bg-amber-500');
+          setStatus('先に移動して距離を計測してください', 'bg-amber-500');
           return;
         }
         const v = prompt(`実際に動かした距離(m)を入力\n(現在の表示: ${state.totalDistance.toFixed(2)}m)`);
@@ -1030,146 +1308,20 @@
       if (orientation === 'granted') state.hasSensorPermission = true;
     }
 
-    /**
-     * W3C DeviceOrientation (alpha, beta, gamma) -> Three.js Y-up Quaternion
-     */
-    function computeDeviceQuaternion(alphaDeg, betaDeg, gammaDeg) {
-      const alpha = THREE.MathUtils.degToRad(alphaDeg);
-      const beta = THREE.MathUtils.degToRad(betaDeg);
-      const gamma = THREE.MathUtils.degToRad(gammaDeg);
-
-      const screenAngle = (window.screen && window.screen.orientation && typeof window.screen.orientation.angle === 'number')
-        ? window.screen.orientation.angle
-        : (typeof window.orientation === 'number' ? window.orientation : 0);
-      const orient = THREE.MathUtils.degToRad(screenAngle);
-
-      const zee = new THREE.Vector3(0, 0, 1);
-      const euler = new THREE.Euler(beta, alpha, -gamma, 'YXZ');
-      const q = new THREE.Quaternion().setFromEuler(euler);
-      const q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
-      const q0 = new THREE.Quaternion().setFromAxisAngle(zee, -orient);
-
-      q.multiply(q1);
-      q.multiply(q0);
-      return q;
-    }
-
-    /**
-     * Gimbal-lock-free horizontal SLAM yaw (degrees CCW from initial -Z forward)
-     * Uses (-Z + Y) so pointing the phone downward toward the floor still yields a stable horizontal heading.
-     */
-    function getHorizontalSlamYawDeg(quat) {
-      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(quat).add(new THREE.Vector3(0, 1, 0).applyQuaternion(quat));
-      return THREE.MathUtils.radToDeg(Math.atan2(-fwd.x, -fwd.z));
-    }
-
-    /**
-     * Extract Compass Heading (degrees clockwise from North: 0=N, 90=E, 180=S, 270=W)
-     */
-    function extractCompassHeadingFromEvent(e) {
-      if (typeof e.webkitCompassHeading === 'number' && isFinite(e.webkitCompassHeading) && !(e.webkitCompassAccuracy < 0)) {
-        return (e.webkitCompassHeading + 360) % 360;
-      }
-      if (e.absolute === true && e.alpha !== null && e.beta !== null && e.gamma !== null) {
-        const absQuat = computeDeviceQuaternion(e.alpha, e.beta, e.gamma);
-        const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(absQuat).add(new THREE.Vector3(0, 1, 0).applyQuaternion(absQuat));
-        // W3C absolute frame: +X=East, -Z=North -> clockwise bearing from North = atan2(fwd.x, -fwd.z)
-        return (THREE.MathUtils.radToDeg(Math.atan2(fwd.x, -fwd.z)) + 360) % 360;
-      }
-      return null;
-    }
-
-    function applyCompassHeadingSample(compassHeading) {
-      if (compassHeading === null || !isFinite(compassHeading)) return;
-      state.compassHeadingDeg = compassHeading;
-
-      if (state.yawCalibrationQuat === null) {
-        updateCompassNorthReadout();
-        return;
-      }
-
-      const slamYawDeg = getHorizontalSlamYawDeg(state.avatarQuaternion);
-      const estNorthDeg = (compassHeading + slamYawDeg + 360) % 360;
-
-      if (gps.northDeg === null || gps.northSrc !== 'コンパス') {
-        gps.northDeg = estNorthDeg;
-        gps.northSrc = 'コンパス';
-        onCompassNorthChanged(true);
-      } else if (state.angularVelocityDegPerSec < 65) {
-        const diff = ((estNorthDeg - gps.northDeg + 540) % 360) - 180;
-        if (Math.abs(diff) > 0.15) {
-          // 大幅にコンパス北方向値が変化したときは素早く追従し、通常時は滑らかに補正
-          const blend = Math.abs(diff) > 18 ? 0.25 : 0.06;
-          gps.northDeg = (gps.northDeg + diff * blend + 360) % 360;
-          onCompassNorthChanged(false);
-        } else {
-          updateCompassNorthReadout();
-        }
-      } else {
-        updateCompassNorthReadout();
-      }
-    }
-
-    function handleAbsoluteOrientation(e) {
-      const heading = extractCompassHeadingFromEvent({
-        alpha: e.alpha,
-        beta: e.beta,
-        gamma: e.gamma,
-        absolute: true
-      });
-      if (heading !== null) {
-        applyCompassHeadingSample(heading);
-      }
-    }
-
-    function handleOrientation(e) {
-      if (e.alpha === null) return;
-      if (state.sensor.initAlpha === null) {
-        state.sensor.initAlpha = e.alpha;
-        state.sensor.initBeta = e.beta;
-        state.sensor.initGamma = e.gamma;
-      }
-
-      // 1. Keep exact Euler calculation for PnP Solver compatibility
-      let yaw = e.alpha - state.sensor.initAlpha;
-      if (yaw > 180) yaw -= 360;
-      if (yaw < -180) yaw += 360;
-
-      state.pose.yaw = yaw;
-      state.pose.pitch = e.beta - state.sensor.initBeta;
-      state.pose.roll = -(e.gamma - state.sensor.initGamma);
-
-      // 2. Compute true 3D Quaternion for the 3D Map Device Avatar & Orthophoto Camera Pose
-      const rawQuat = computeDeviceQuaternion(e.alpha, e.beta, e.gamma);
-      if (state.yawCalibrationQuat === null) {
-        const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(rawQuat).add(new THREE.Vector3(0, 1, 0).applyQuaternion(rawQuat));
-        const initHeading = Math.atan2(-fwd.x, -fwd.z);
-        state.yawCalibrationQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -initHeading);
-      }
-      state.avatarQuaternion.copy(state.yawCalibrationQuat).multiply(rawQuat);
-
-      // 3. Extract Compass North Heading & sync 3D/2D Map North orientation whenever it updates
-      const compassHeading = extractCompassHeadingFromEvent(e);
-      if (compassHeading !== null) {
-        applyCompassHeadingSample(compassHeading);
-      } else {
-        updateCompassNorthReadout();
-      }
-
-      const tiltEuler = new THREE.Euler().setFromQuaternion(state.avatarQuaternion, 'YXZ');
-      yawElem.textContent = `${THREE.MathUtils.radToDeg(tiltEuler.y).toFixed(1)}°`;
-      pitchElem.textContent = `${THREE.MathUtils.radToDeg(tiltEuler.x).toFixed(1)}°`;
-      rollElem.textContent = `${THREE.MathUtils.radToDeg(tiltEuler.z).toFixed(1)}°`;
-    }
-
     function setViewMode(mode) {
       state.viewMode = mode;
       if (mode === 'geo' || mode === 'multi') {
         initGeoMap();
       }
       updateViewportLayout();
+      updateDynamicLayout();
+
       if (mode === 'geo' || mode === 'multi') {
-        setTimeout(() => { if (geo.map) geo.map.invalidateSize(); updateGeoMap(true); }, 380);
+        setTimeout(() => {
+          updateDynamicLayout();
+          if (geo.map) geo.map.invalidateSize();
+          updateGeoMap(true);
+        }, 250);
       }
       if (mode === '2d' || mode === 'multi') {
         map2d.at = 0;
@@ -1191,55 +1343,21 @@
       segBtnMulti.className = state.viewMode === 'multi' ? activeBtnClass : inactiveBtnClass;
       document.body.classList.toggle('multi', state.viewMode === 'multi');
 
-      // Dynamic bottom clearance depending on whether the compact telemetry panel is expanded or folded
-      const padBottomClass = state.telemetryCollapsed ? 'pb-24' : 'pb-44';
-      const allViewports = [cameraViewport, threeViewport, ortho2DViewport, geoViewport];
-
-      geoViewport.className = (state.viewMode === 'geo'
-        ? 'absolute inset-0 w-full h-full z-10 opacity-100 pointer-events-auto'
-        : 'absolute inset-0 w-full h-full z-0 opacity-0 pointer-events-none') +
-        ` transition-opacity duration-300 bg-slate-950 pt-28 ${padBottomClass} px-3.5`;
-
       if (state.viewMode === 'multi') {
-        // 4画面を2x2で同時表示(カメラ・3D・2D・地図) + 下部コンパクト位置情報パネル対応
         pipWindow.classList.add('hidden');
         if (!cameraViewport.contains(videoElem)) cameraViewport.insertBefore(videoElem, trackingCanvas);
         if (!threeViewport.contains(threeCanvasContainer)) threeViewport.insertBefore(threeCanvasContainer, threeViewport.firstChild);
-
-        // パネル展開時は下部11.2rem確保、折りたたみ時は5.3remまで4画面グリッドを広げる
-        const usedVerticalRem = state.telemetryCollapsed ? '12.2rem' : '18.1rem';
-        const cells = [[0, 0, 'カメラ'], [0, 1, '3Dマップ'], [1, 0, '2Dマップ'], [1, 1, '地図']];
-        allViewports.forEach((v, i) => {
-          const [r, c, name] = cells[i];
-          v.className = 'absolute z-10 opacity-100 pointer-events-auto overflow-hidden rounded-xl border border-white/20 bg-slate-950' + (v === ortho2DViewport ? ' flex flex-col' : '');
-          Object.assign(v.style, {
-            left: c ? 'calc(50% + 3px)' : '6px',
-            width: 'calc(50% - 9px)',
-            top: r ? `calc(6.9rem + (100% - ${usedVerticalRem}) / 2 + 3px)` : '6.9rem',
-            height: `calc((100% - ${usedVerticalRem}) / 2 - 3px)`
-          });
-          if (!v.querySelector('.multi-label')) {
-            const lb = document.createElement('div');
-            lb.className = 'multi-label';
-            lb.textContent = name;
-            v.appendChild(lb);
-          }
-        });
-        setTimeout(() => {
-          resizeCanvases();
-          syncRendererSize();
-          if (geo.map) geo.map.invalidateSize();
-          ensureVideoPlaying();
-        }, 120);
         return;
       }
 
-      allViewports.forEach(v => v.removeAttribute('style'));
+      geoViewport.className = (state.viewMode === 'geo'
+        ? 'absolute inset-0 w-full h-full z-10 opacity-100 pointer-events-auto'
+        : 'absolute inset-0 w-full h-full z-0 opacity-0 pointer-events-none') + ' transition-opacity duration-300 bg-slate-950 px-3';
 
       if (state.viewMode === 'camera') {
         cameraViewport.className = "absolute inset-0 w-full h-full z-10 opacity-100 pointer-events-auto transition-opacity duration-300";
         threeViewport.className = "absolute inset-0 w-full h-full z-0 opacity-0 pointer-events-none transition-opacity duration-300";
-        ortho2DViewport.className = `absolute inset-0 w-full h-full z-0 opacity-0 pointer-events-none transition-opacity duration-300 bg-slate-950 flex flex-col pt-28 ${padBottomClass} px-3.5`;
+        ortho2DViewport.className = "absolute inset-0 w-full h-full z-0 opacity-0 pointer-events-none transition-opacity duration-300 bg-slate-950 flex flex-col px-3";
         pipWindow.classList.remove('hidden');
 
         if (!cameraViewport.contains(videoElem)) {
@@ -1251,7 +1369,7 @@
       } else if (state.viewMode === '3d') {
         threeViewport.className = "absolute inset-0 w-full h-full z-10 opacity-100 pointer-events-auto transition-opacity duration-300";
         cameraViewport.className = "absolute inset-0 w-full h-full z-0 opacity-0 pointer-events-none transition-opacity duration-300";
-        ortho2DViewport.className = `absolute inset-0 w-full h-full z-0 opacity-0 pointer-events-none transition-opacity duration-300 bg-slate-950 flex flex-col pt-28 ${padBottomClass} px-3.5`;
+        ortho2DViewport.className = "absolute inset-0 w-full h-full z-0 opacity-0 pointer-events-none transition-opacity duration-300 bg-slate-950 flex flex-col px-3";
         pipWindow.classList.remove('hidden');
 
         if (!threeViewport.contains(threeCanvasContainer)) {
@@ -1261,7 +1379,7 @@
         pipContent.appendChild(videoElem);
         pipLabel.textContent = "カメラ映像";
       } else if (state.viewMode === 'geo') {
-        ortho2DViewport.className = `absolute inset-0 w-full h-full z-0 opacity-0 pointer-events-none transition-opacity duration-300 bg-slate-950 flex flex-col pt-28 ${padBottomClass} px-3.5`;
+        ortho2DViewport.className = "absolute inset-0 w-full h-full z-0 opacity-0 pointer-events-none transition-opacity duration-300 bg-slate-950 flex flex-col px-3";
         cameraViewport.className = "absolute inset-0 w-full h-full z-0 opacity-0 pointer-events-none transition-opacity duration-300";
         threeViewport.className = "absolute inset-0 w-full h-full z-0 opacity-0 pointer-events-none transition-opacity duration-300";
         pipWindow.classList.add('hidden');
@@ -1269,7 +1387,7 @@
           cameraViewport.insertBefore(videoElem, trackingCanvas);
         }
       } else {
-        ortho2DViewport.className = `absolute inset-0 w-full h-full z-10 opacity-100 pointer-events-auto transition-opacity duration-300 bg-slate-950 flex flex-col pt-28 ${padBottomClass} px-3.5`;
+        ortho2DViewport.className = "absolute inset-0 w-full h-full z-10 opacity-100 pointer-events-auto transition-opacity duration-300 bg-slate-950 flex flex-col px-3";
         cameraViewport.className = "absolute inset-0 w-full h-full z-0 opacity-0 pointer-events-none transition-opacity duration-300";
         threeViewport.className = "absolute inset-0 w-full h-full z-0 opacity-0 pointer-events-none transition-opacity duration-300";
         pipWindow.classList.add('hidden');
@@ -1280,14 +1398,13 @@
       }
 
       setTimeout(() => {
-        resizeCanvases();
-        if (geo.map) geo.map.invalidateSize();
+        updateDynamicLayout();
         ensureVideoPlaying();
-      }, 60);
+      }, 50);
     }
 
     // ==========================================
-    // 3. KEYFRAME CAPTURE & LIVE ORTHOMOSAIC PROJECTION
+    // 4. KEYFRAME CAPTURE & LIVE ORTHOMOSAIC PROJECTION
     // ==========================================
     function getCameraEffectiveQuaternion() {
       if (state.yawCalibrationQuat !== null) {
@@ -1358,7 +1475,7 @@
       if (liveOrthoTexture) liveOrthoTexture.needsUpdate = true;
     }
 
-    function captureOrthoKeyframeNow(forceCapture = false) {
+    function captureOrthoKeyframeNow() {
       if (!videoElem || videoElem.readyState < 2) return false;
 
       const camQuat = getCameraEffectiveQuaternion();
@@ -1415,7 +1532,7 @@
       return true;
     }
 
-    function maybeCaptureOrthoKeyframe(now) {
+    function maybeCaptureOrthoKeyframe() {
       if (nadirHintBanner) {
         const show = state.viewMode === 'camera' && state.isTracking && vo.tracked === 0 && !state.isPureRotationLocked;
         nadirHintBanner.classList.toggle('hidden', !show);
@@ -1423,7 +1540,7 @@
     }
 
     // ==========================================
-    // 4. VISUAL-INERTIAL PNP SLAM WITH PURE-ROTATION / ZUPT LOCK
+    // 5. FLOOR-PLANE VISUAL-INERTIAL ODOMETRY + PDR + DENSE SPLAT SLAM
     // ==========================================
     function updateProcSize() {
       const vw = videoElem.videoWidth, vh = videoElem.videoHeight, k = 320 / Math.max(vw, vh);
@@ -1559,9 +1676,6 @@
       return corners.sort((a, b) => b.score - a.score).slice(0, maxCorners);
     }
 
-    // ==========================================
-    // 床面基準ビジュアルオドメトリ + 歩行推定(PDR)
-    // ==========================================
     const STRIDE_M = 0.65;
     const vo = {};
     function resetVO() {
@@ -1594,10 +1708,8 @@
     }
 
     function headingVector() {
-      const q = state.avatarQuaternion;
-      const v = new THREE.Vector3(0, 0, -1).applyQuaternion(q).add(new THREE.Vector3(0, 1, 0).applyQuaternion(q));
-      v.y = 0;
-      return v.normalize();
+      const yawRad = getHorizontalYawRad(state.avatarQuaternion);
+      return new THREE.Vector3(-Math.sin(yawRad), 0, -Math.cos(yawRad)).normalize();
     }
 
     function rescaleWorld(f) {
@@ -1618,7 +1730,7 @@
     }
 
     // ==========================================
-    // GPS: 現在地の取得・SLAM座標との対応づけ・補正・GeoJSON出力
+    // 6. GPS, GEOREFERENCING & CLEAN LEAFLET GEO MAP (NO OVERLAPPING MAP BUTTONS)
     // ==========================================
     const gps = { watchId: null, last: null, fixes: 0, anchor: null, northDeg: null, northSrc: '', track: [], blend: false, err: '' };
     const M_PER_DEG = 111320;
@@ -1643,7 +1755,7 @@
       gps.northDeg = null;
       gps.northSrc = '';
       gps.track = [];
-      onCompassNorthChanged(true);
+      applyNorthOrientationCorrection(true);
     }
 
     // SLAM座標(x右, z後ろ) <-> 東・北(m)。northDeg = 開始時の正面(-Z)の方位(北から時計回り)
@@ -1674,10 +1786,11 @@
       if (acc > 30) return;
       gps.track.push(fix);
       if (gps.track.length > 3000) gps.track.shift();
+
       if (!gps.anchor || (!gps.blend && acc < gps.anchor.acc * 0.7)) {
         gps.anchor = { lat: fix.lat, lon: fix.lon, acc, x: fix.x, z: fix.z };
       }
-      // 北が不明な端末は、GPSとSLAMの移動方向の差から求める
+      // コンパス未搭載端末のフォールバック: GPSとSLAMの移動方向の差から北方位を推定
       if (gps.northDeg === null && gps.anchor) {
         const a = gps.anchor, e = (fix.lon - a.lon) * M_PER_DEG * Math.cos(rad(a.lat)), n = (fix.lat - a.lat) * M_PER_DEG;
         const dx = fix.x - a.x, dz = fix.z - a.z;
@@ -1685,7 +1798,7 @@
           const gpsBearing = deg(Math.atan2(e, n)), slamAngle = deg(Math.atan2(dx, -dz));
           gps.northDeg = (gpsBearing - slamAngle + 360) % 360;
           gps.northSrc = '移動方向から推定';
-          onCompassNorthChanged(true);
+          applyNorthOrientationCorrection(true);
         }
       }
       if (gps.blend && georefReady() && acc <= 15 && state.isTracking) {
@@ -1705,20 +1818,24 @@
       const l1 = gpsEl('gps-line1'), l2 = gpsEl('gps-line2');
       if (!l1) return;
       const g = gps.last;
-      l1.textContent = gps.err ? `GPS: ${gps.err}` : g
+      l1.textContent = gps.err ? gps.err : g
         ? `${g.lat.toFixed(5)}, ${g.lon.toFixed(5)} ±${Math.round(g.acc)}m`
-        : (gps.watchId !== null ? 'GPS: 測位中...' : 'GPS: 追跡開始で取得');
+        : (gps.watchId !== null ? '測位中...' : '追跡開始で取得');
       if (positionReady()) {
         const ll = slamToLatLon(state.pose.x, state.pose.z);
-        l2.textContent = `SLAM ${ll.lat.toFixed(5)}, ${ll.lon.toFixed(5)}`;
+        l2.textContent = `${ll.lat.toFixed(5)}, ${ll.lon.toFixed(5)}`;
       } else {
-        l2.textContent = 'SLAM: GPS待ち';
+        l2.textContent = 'GPS待ち';
       }
-      updateCompassNorthReadout();
+      updateCompassUI();
+
       const b = gpsEl('btn-gps-blend');
-      b.textContent = `GPS補正: ${gps.blend ? 'ON' : 'OFF'}`;
-      b.classList.toggle('ring-1', gps.blend);
-      b.classList.toggle('ring-emerald-300', gps.blend);
+      if (b) {
+        b.textContent = `GPS補正:${gps.blend ? 'ON' : 'OFF'}`;
+        b.className = gps.blend
+          ? 'py-1 px-1 rounded-lg text-[9px] font-bold bg-emerald-600/85 border border-emerald-300/60 text-white active:scale-95 transition truncate'
+          : 'py-1 px-1 rounded-lg text-[9px] font-bold bg-slate-800/90 border border-emerald-400/35 text-emerald-200 active:scale-95 transition truncate';
+      }
     }
     setInterval(updateGpsUI, 500);
 
@@ -1733,7 +1850,7 @@
       state.trajectory3D.push({ x: state.pose.x, y: state.pose.y, z: state.pose.z, timestamp: performance.now() });
       updateGpsUI();
       updateGeoMap(true);
-      setStatus(`SLAMをGPS位置へ移動 (${Math.hypot(dx, dz).toFixed(1)}m / 精度±${Math.round(gps.last.acc)}m)`, 'bg-emerald-500');
+      setStatus(`SLAM→GPS位置へ移動 (${Math.hypot(dx, dz).toFixed(1)}m)`, 'bg-emerald-500');
     }
 
     function downloadGeoJSON() {
@@ -1762,46 +1879,55 @@
       setTimeout(() => URL.revokeObjectURL(url), 5000);
     }
 
-    // ==========================================
-    // 背景地図(Leaflet + 国土地理院タイル / OpenStreetMap)
-    // ==========================================
+    // 背景地図(Leaflet: 地図ウィンドウ内にはボタンやズームUIを一切配置せず、ピンチズームと下部パネル操作に統一)
     const geo = { gpsPt: null, map: null, follow: true, baseIdx: 0, bases: [], slamLine: null, gpsLine: null, gpsCircle: null, cur: null, start: null, zoomed: false };
 
     function initGeoMap() {
       if (geo.map) return;
       const msg = gpsEl('geo-msg');
-      if (typeof L === 'undefined') { msg.textContent = '地図ライブラリを読み込めませんでした(通信を確認してください)'; msg.classList.remove('hidden'); return; }
+      if (typeof L === 'undefined') {
+        if (msg) { msg.textContent = '地図読込不可(通信を確認)'; msg.classList.remove('hidden'); }
+        return;
+      }
+      // zoomControl: false のまま L.control.zoom も追加しないことでスマホの同時表示でも一切重ならない
       geo.map = L.map('geo-map', { zoomControl: false, maxZoom: 21, preferCanvas: true }).setView([37.4, 140.38], 5);
-      L.control.zoom({ position: 'topright' }).addTo(geo.map);
       const gsi = (name, ext, label) => ({ label, layer: L.tileLayer(`https://cyberjapandata.gsi.go.jp/xyz/${name}/{z}/{x}/{y}.${ext}`,
-        { maxNativeZoom: 18, maxZoom: 21, attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">国土地理院</a>' }) });
+        { maxNativeZoom: 18, maxZoom: 21, attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院</a>' }) });
       geo.bases = [
         gsi('std', 'png', '標準地図'),
         gsi('seamlessphoto', 'jpg', '航空写真'),
-        { label: 'OpenStreetMap', layer: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-          { maxNativeZoom: 19, maxZoom: 21, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors' }) }
+        { label: 'OSM', layer: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+          { maxNativeZoom: 19, maxZoom: 21, attribution: '&copy; OSM' }) }
       ];
       geo.bases[0].layer.addTo(geo.map);
       geo.slamLine = L.polyline([], { color: '#38bdf8', weight: 5, opacity: 0.95 }).addTo(geo.map);
       geo.gpsLine = L.polyline([], { color: '#10b981', weight: 3, dashArray: '6 6', opacity: 0.95 }).addTo(geo.map);
       geo.gpsCircle = L.circle([0, 0], { radius: 10, color: '#10b981', weight: 2, fillOpacity: 0.15 });
-      geo.start = L.circleMarker([0, 0], { radius: 7, color: '#fff', weight: 2, fillColor: '#0284c7', fillOpacity: 1 }).bindTooltip('開始(SLAM原点)', { direction: 'top' });
-      geo.gpsPt = L.circleMarker([0, 0], { radius: 8, color: '#fff', weight: 3, fillColor: '#10b981', fillOpacity: 1 }).bindTooltip('GPS', { direction: 'top' });
-      geo.cur = L.marker([0, 0], { icon: L.divIcon({ className: '', iconSize: [30, 30], iconAnchor: [15, 15],
-        html: '<svg id="geo-arrow" width="30" height="30" viewBox="0 0 30 30"><path d="M15 2 L26 26 L15 20 L4 26 Z" fill="#f43f5e" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>' }) });
+      geo.start = L.circleMarker([0, 0], { radius: 6, color: '#fff', weight: 2, fillColor: '#0284c7', fillOpacity: 1 });
+      geo.gpsPt = L.circleMarker([0, 0], { radius: 7, color: '#fff', weight: 2.5, fillColor: '#10b981', fillOpacity: 1 });
+      geo.cur = L.marker([0, 0], { icon: L.divIcon({ className: '', iconSize: [28, 28], iconAnchor: [14, 14],
+        html: '<svg id="geo-arrow" width="28" height="28" viewBox="0 0 30 30"><path d="M15 2 L26 26 L15 20 L4 26 Z" fill="#f43f5e" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>' }) });
       geo.map.on('dragstart', () => { geo.follow = false; syncGeoButtons(); });
-      gpsEl('btn-geo-layer').addEventListener('click', () => {
-        geo.map.removeLayer(geo.bases[geo.baseIdx].layer);
-        geo.baseIdx = (geo.baseIdx + 1) % geo.bases.length;
-        geo.bases[geo.baseIdx].layer.addTo(geo.map);
-        gpsEl('btn-geo-layer').textContent = geo.bases[geo.baseIdx].label;
-      });
-      gpsEl('btn-geo-follow').addEventListener('click', () => { geo.follow = true; syncGeoButtons(); updateGeoMap(true); });
       syncGeoButtons();
     }
 
+    function cycleGeoMapLayer() {
+      if (!geo.map || !geo.bases.length) initGeoMap();
+      if (!geo.map) return;
+      geo.map.removeLayer(geo.bases[geo.baseIdx].layer);
+      geo.baseIdx = (geo.baseIdx + 1) % geo.bases.length;
+      geo.bases[geo.baseIdx].layer.addTo(geo.map);
+      const lbl = gpsEl('label-geo-layer');
+      if (lbl) lbl.textContent = geo.bases[geo.baseIdx].label;
+    }
+
     function syncGeoButtons() {
-      gpsEl('btn-geo-follow').className = `px-2.5 py-1 rounded-full text-[10px] font-bold border border-white/20 shadow ${geo.follow ? 'bg-sky-600/90 text-white' : 'bg-slate-900/90 text-slate-300'}`;
+      const btn = gpsEl('btn-geo-follow');
+      if (!btn) return;
+      btn.textContent = `地図追従:${geo.follow ? 'ON' : 'OFF'}`;
+      btn.className = geo.follow
+        ? 'py-1 px-1 rounded-lg text-[9px] font-bold bg-sky-600/85 border border-sky-300/40 text-white active:scale-95 transition truncate'
+        : 'py-1 px-1 rounded-lg text-[9px] font-bold bg-slate-800/90 border border-white/15 text-slate-300 active:scale-95 transition truncate';
     }
 
     function updateGeoMap(force) {
@@ -1812,26 +1938,45 @@
       if (ready) cur = slamToLatLon(state.pose.x, state.pose.z);
       else if (gps.last) cur = { lat: gps.last.lat, lon: gps.last.lon };
       if (!cur) {
-        msg.textContent = gps.err || 'GPS測位待ち(「追跡開始」で位置情報を許可)';
-        msg.classList.remove('hidden');
+        if (msg) {
+          msg.textContent = gps.err || 'GPS測位待ち (「追跡開始」で測位開始)';
+          msg.classList.remove('hidden');
+        }
         return;
       }
-      if (ready && gps.northDeg !== null) msg.classList.add('hidden');
-      else { msg.textContent = 'GPS位置を表示中。SLAMはGPS測位後に重畳'; msg.classList.remove('hidden'); }
-      if (ready && gps.northDeg === null) { msg.textContent = '北方位未確定(開始正面=仮北)。コンパスまたは移動で自動補正します'; msg.classList.remove('hidden'); }
+      if (msg) {
+        if (ready && gps.northDeg !== null) {
+          msg.classList.add('hidden');
+        } else if (ready && gps.northDeg === null) {
+          msg.textContent = '北方位: 仮0° (コンパスまたは移動で自動補正)';
+          msg.classList.remove('hidden');
+        } else {
+          msg.textContent = 'GPS位置表示中';
+          msg.classList.remove('hidden');
+        }
+      }
 
       const ll = [cur.lat, cur.lon];
-      if (!geo.map.hasLayer(geo.cur)) { geo.cur.addTo(geo.map); }
+      if (!geo.map.hasLayer(geo.cur)) geo.cur.addTo(geo.map);
       geo.cur.setLatLng(ll);
+
       const arrow = document.getElementById('geo-arrow');
-      if (arrow && ready) {
-        const slamYaw = getHorizontalSlamYawDeg(getCameraEffectiveQuaternion());
-        arrow.style.transform = `rotate(${((gps.northDeg ?? 0) - slamYaw + 360) % 360}deg)`;
+      if (arrow) {
+        const slamYawRad = getHorizontalYawRad(getCameraEffectiveQuaternion());
+        const trueHeadingDeg = state.compassHeadingDeg !== null
+          ? state.compassHeadingDeg
+          : ((gps.northDeg ?? 0) - deg(slamYawRad) + 360) % 360;
+        arrow.style.transform = `rotate(${trueHeadingDeg.toFixed(1)}deg)`;
       }
+
       if (ready) {
         const step = Math.max(1, Math.floor(state.trajectory3D.length / 1500));
         const pts = [];
-        for (let i = 0; i < state.trajectory3D.length; i += step) { const t = state.trajectory3D[i]; const l = slamToLatLon(t.x, t.z); pts.push([l.lat, l.lon]); }
+        for (let i = 0; i < state.trajectory3D.length; i += step) {
+          const t = state.trajectory3D[i];
+          const l = slamToLatLon(t.x, t.z);
+          pts.push([l.lat, l.lon]);
+        }
         pts.push(ll);
         geo.slamLine.setLatLngs(pts);
         const s0 = slamToLatLon(0, 0);
@@ -1849,8 +1994,8 @@
         geo.gpsCircle.setLatLng([lf.lat, lf.lon]);
         geo.gpsCircle.setRadius(Math.max(lf.acc, 2));
       }
-      if (geo.follow || force && !geo.zoomed) {
-        geo.map.setView(ll, geo.zoomed ? geo.map.getZoom() : 21, { animate: false });
+      if (geo.follow || (force && !geo.zoomed)) {
+        geo.map.setView(ll, geo.zoomed ? geo.map.getZoom() : 19, { animate: false });
         geo.zoomed = true;
       }
     }
@@ -1929,7 +2074,6 @@
       return { u, v };
     }
 
-    // ---- 床面との交点と、各点から逆算した現在地のロバスト推定 ----
     function pixelRay(u, v, q) {
       return new THREE.Vector3((u - CX) / FOCAL_PX, -(v - CY) / FOCAL_PX, -1).normalize().applyQuaternion(q);
     }
@@ -1940,7 +2084,7 @@
       return t > 7 ? null : { x: r.x * t, z: r.z * t, t };
     }
 
-    function solveFloorPosition(obs, prev, height) {
+    function solveFloorPosition(obs, prev) {
       let best = null, bestScore = 0;
       for (const h of [prev, ...obs]) {
         let score = 0;
@@ -1972,7 +2116,6 @@
       return Math.abs(h - height) < 0.4 ? { height: h } : null;
     }
 
-    // ---- 壁・物の3D点: 複数視点の視線(レイ)から最小二乗で交点を求める ----
     function triangulateTrack(obs) {
       let m = [0, 0, 0, 0, 0, 0], b = [0, 0, 0];
       for (const o of obs) {
@@ -2135,7 +2278,7 @@
       state.angularVelocityDegPerSec = state.angularVelocityDegPerSec * 0.5 + rate * 0.5;
       const e = new THREE.Euler().setFromQuaternion(q, 'YXZ');
       state.pose.pitch = THREE.MathUtils.radToDeg(e.x);
-      state.pose.yaw = THREE.MathUtils.radToDeg(e.y);
+      state.pose.yaw = THREE.MathUtils.radToDeg(getHorizontalYawRad(q));
       state.pose.roll = THREE.MathUtils.radToDeg(e.z);
 
       const baseHeight = Math.max(0.08, -state.groundPlaneY);
@@ -2271,7 +2414,7 @@
     }
 
     // ==========================================
-    // 5. CAMERA MODE COLOR-EDGE FEATURE OVERLAY
+    // 7. CAMERA MODE COLOR-EDGE FEATURE OVERLAY
     // ==========================================
     function render2DCameraFeaturesOverlay() {
       const width = trackingCanvas.width;
@@ -2336,7 +2479,7 @@
     }
 
     // ==========================================
-    // 6. THREE.JS 3D SPATIAL RENDERER (3D MAP MODE)
+    // 8. THREE.JS 3D SPATIAL RENDERER (NORTH-ALIGNED 3D MAP)
     // ==========================================
     function initThreeJS() {
       const width = window.innerWidth;
@@ -2353,7 +2496,7 @@
       renderer3D.setPixelRatio(Math.min(window.devicePixelRatio, 2));
       threeCanvasContainer.appendChild(renderer3D.domElement);
 
-      worldRoot = new THREE.Group(); // SLAM座標の物体はすべてここへ。コンパス北方位に合わせて回転
+      worldRoot = new THREE.Group(); // SLAM座標系の全オブジェクトを格納し、コンパス北基準角で回転
       scene.add(worldRoot);
       scene.add(new THREE.AmbientLight(0xffffff, 0.95));
       const dirLight = new THREE.DirectionalLight(0xffffff, 0.7);
@@ -2377,7 +2520,7 @@
       gridHelper3D.position.y = state.groundPlaneY + 0.01;
       scene.add(gridHelper3D);
 
-      // 東西南北のラベル(現在地の周りに表示。北が赤)
+      // 東西南北ラベル(ワールド固定: 奥=-Zが真北N、右=+Xが東E)
       compassGroup = new THREE.Group();
       const label = (txt, color, x, z) => {
         const c = document.createElement('canvas'); c.width = c.height = 64;
@@ -2502,10 +2645,10 @@
     function update3DScene() {
       if (!scene || !renderer3D) return;
 
-      // コンパス北方位(gps.northDeg)に合わせて3D空間全体を回転し、N(-Z)を真北に保つ
+      // コンパス北基準角(gps.northDeg)に合わせて3D世界を回転し、N(-Z)を真北に揃える
       const targetAngle = -THREE.MathUtils.degToRad(gps.northDeg ?? 0);
       if (rootAngle === null) rootAngle = targetAngle;
-      rootAngle += Math.atan2(Math.sin(targetAngle - rootAngle), Math.cos(targetAngle - rootAngle)) * 0.25;
+      rootAngle += Math.atan2(Math.sin(targetAngle - rootAngle), Math.cos(targetAngle - rootAngle)) * 0.35;
       worldRoot.rotation.y = rootAngle;
       worldRoot.updateMatrixWorld(true);
 
@@ -2606,7 +2749,7 @@
     }
 
     // ==========================================
-    // 7. TRUE TOP-DOWN (NADIR) 2D MAP RENDERER (NORTH-UP CORRECTED)
+    // 9. TRUE TOP-DOWN 2D MAP RENDERER (NORTH-UP CORRECTED) & 2400x2400 PNG EXPORT
     // ==========================================
     const map2d = { follow: true, span: 10, at: 0, img: null, tc: document.createElement('canvas') };
     function triggerOrthomosaicReconstruction() { drawTopDownMap(exportMapCtx, exportMapCanvas.width / 1200); }
@@ -2620,7 +2763,6 @@
         ? `現在地を中心に表示 (幅${map2d.span}m・タップで縮尺切替)` : '軌跡と点群の全体を表示';
     }
 
-    // 真上から見たリアルタイム2Dマップ。コンパス北方向値(gps.northDeg)に基づき常に北が上
     function drawTopDownMap(ctx, k) {
       const W = 1200, H = 1200;
       ctx.setTransform(k, 0, 0, k, 0, 0);
@@ -2630,10 +2772,12 @@
       const mapTop = 104, mapBottom = H - 104, mapLeft = 48, mapRight = W - 48;
       const mw = mapRight - mapLeft, mh = mapBottom - mapTop;
       const pts = state.triangulatedMapPoints;
-      // 北が上: SLAM座標をコンパス北方向角(gps.northDeg)で回転して(東=右, 北=上)に揃える
+
+      // 北が上: SLAM座標をコンパス北基準角(gps.northDeg)で回転して(東=右, 北=上)に揃える
       const th = THREE.MathUtils.degToRad(gps.northDeg ?? 0), cs = Math.cos(th), sn = Math.sin(th);
       const RX = (x, z) => x * cs - z * sn, RZ = (x, z) => x * sn + z * cs;
       let cx = RX(state.pose.x, state.pose.z), cz = RZ(state.pose.x, state.pose.z), span = map2d.span;
+
       if (!map2d.follow) {
         let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
         const acc = (x, z, m) => { const X = RX(x, z), Z = RZ(x, z); minX = Math.min(minX, X - m); maxX = Math.max(maxX, X + m); minZ = Math.min(minZ, Z - m); maxZ = Math.max(maxZ, Z + m); };
@@ -2699,7 +2843,7 @@
         ctx.stroke();
       }
 
-      // GPS軌跡(緑)と最新の測位精度の円
+      // GPS軌跡(緑)と最新の測位精度円
       if (georefReady() && gpsEl('chk-export-gps').checked && gps.track.length) {
         ctx.strokeStyle = '#34d399'; ctx.fillStyle = '#34d399'; ctx.lineWidth = 4; ctx.setLineDash([14, 10]);
         ctx.beginPath();
@@ -2717,12 +2861,15 @@
       ctx.fillStyle = '#fff'; ctx.font = 'bold 24px sans-serif';
       ctx.fillText('START', ox + 20, oy + 8);
 
-      // 現在地・向き・視野 (ジンバルロック非依存の水平SLAM方位を使用)
+      // 現在地・向き・視野 (ロール傾き誤差のない getHorizontalYawRad を使用)
       const cxp = mx(RX(state.pose.x, state.pose.z)), cyp = my(RZ(state.pose.x, state.pose.z));
-      const slamYawRad = THREE.MathUtils.degToRad(getHorizontalSlamYawDeg(getCameraEffectiveQuaternion()));
+      const slamYawRad = getHorizontalYawRad(getCameraEffectiveQuaternion());
+      const trueBearingRad = state.compassHeadingDeg !== null
+        ? THREE.MathUtils.degToRad(state.compassHeadingDeg)
+        : (th - slamYawRad);
       ctx.save();
       ctx.translate(cxp, cyp);
-      ctx.rotate(th - slamYawRad); // 北から時計回りの方位
+      ctx.rotate(trueBearingRad); // 真北(画面上)から時計回りの方位角
       if (chkExportPhoto.checked) {
         const len = Math.min(220, Math.max(70, 2.5 * ppm)), half = THREE.MathUtils.degToRad(27);
         ctx.fillStyle = 'rgba(244, 63, 94, 0.28)';
@@ -2731,9 +2878,9 @@
       ctx.fillStyle = '#f43f5e'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 4;
       ctx.beginPath(); ctx.moveTo(0, -26); ctx.lineTo(17, 16); ctx.lineTo(0, 7); ctx.lineTo(-17, 16); ctx.closePath(); ctx.fill(); ctx.stroke();
       ctx.restore();
-      ctx.restore(); // clip解除
+      ctx.restore();
 
-      // 上下の帯
+      // 上下の情報帯
       ctx.fillStyle = 'rgba(15, 23, 42, 0.96)';
       ctx.fillRect(0, 0, W, 98);
       ctx.fillRect(0, H - 98, W, 98);
@@ -2742,8 +2889,10 @@
       ctx.fillStyle = '#38bdf8'; ctx.font = 'bold 34px sans-serif'; ctx.textAlign = 'left';
       ctx.fillText('REAL-TIME 2D MAP (北が上)', 44, 52);
       ctx.fillStyle = '#94a3b8'; ctx.font = '22px monospace';
-      const compassTxt = state.compassHeadingDeg !== null ? `コンパス:${Math.round(state.compassHeadingDeg)}°` : 'コンパス:未取得';
-      ctx.fillText(`${new Date().toLocaleString('ja-JP')}  |  ${APP_BUILD_VERSION}  |  ${compassTxt} (北基準:${gps.northDeg === null ? '仮0°' : Math.round(gps.northDeg) + '°'})`, 44, 82);
+      const compassInfo = state.compassHeadingDeg !== null
+        ? `コンパス北:${Math.round(state.compassHeadingDeg)}°(${cardinalJP(state.compassHeadingDeg)})`
+        : 'コンパス:未取得';
+      ctx.fillText(`${new Date().toLocaleString('ja-JP')}  |  ${APP_BUILD_VERSION}  |  ${compassInfo}`, 44, 82);
       ctx.save();
       ctx.translate(W - 68, 49);
       ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 3;
@@ -2781,7 +2930,7 @@
     }
 
     // ==========================================
-    // 8. ORIGIN RESET
+    // 10. ORIGIN RESET
     // ==========================================
     function resetOriginPosition() {
       resetVO();
@@ -2826,7 +2975,7 @@
       posXElem.textContent = '0.00m';
       posYElem.textContent = '0.00m';
       posZElem.textContent = '0.00m';
-      updateCompassNorthReadout();
+      updateCompassUI();
 
       if (gps.last) onGpsFix({ coords: { latitude: gps.last.lat, longitude: gps.last.lon, accuracy: gps.last.acc }, timestamp: Date.now() });
       if (state.viewMode === '2d' || state.viewMode === 'multi') drawTopDownMap(exportMapCtx, exportMapCanvas.width / 1200);
